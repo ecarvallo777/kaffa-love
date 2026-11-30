@@ -19,7 +19,14 @@ import { siteUrl } from "@/lib/env";
 const FILE = "seguimiento-anuncios.json";
 const SOURCE = "anuncio_meta";
 
-export type AdsCampaign = { startDate: string; dailyBudgetClp: number; sent: Record<string, string> };
+export type AdsCampaign = {
+  startDate: string;
+  dailyBudgetClp: number;
+  sent: Record<string, string>;
+  /** Último envío fallido (se reintenta cada hora) y su error */
+  failedAt?: string;
+  failedKind?: string;
+};
 
 export async function getAdsCampaign() {
   return readConfigJson<AdsCampaign | null>(FILE, null);
@@ -27,8 +34,8 @@ export async function getAdsCampaign() {
 
 export async function setAdsCampaign(startDate: string, dailyBudgetClp: number) {
   const prev = await getAdsCampaign();
-  const sent = prev && prev.startDate === startDate ? prev.sent : {};
-  await writeConfigJson(FILE, { startDate, dailyBudgetClp, sent } satisfies AdsCampaign);
+  const same = prev && prev.startDate === startDate;
+  await writeConfigJson(FILE, { ...(same ? prev : {}), startDate, dailyBudgetClp, sent: same ? prev.sent : {} } satisfies AdsCampaign);
 }
 
 export async function stopAdsCampaign() {
@@ -123,10 +130,25 @@ export async function runAdsFollowup(now = new Date()) {
   else if (day >= 7 && !c.sent.dia7) kind = "dia7";
   else if (day > 7 && chileWeekday(now) === "Mon" && !c.sent[`semana-${today}`]) kind = `semana-${today}`;
   if (!kind) return null;
-  // Se marca antes de enviar: si el correo falla, no se repite cada 5 minutos
+  // Si falló hace menos de una hora, se espera (la tarea corre cada 5 minutos)
+  if (c.failedAt && now.getTime() - new Date(c.failedAt).getTime() < 3600_000) return null;
+  // Se marca antes de enviar para que dos ejecuciones seguidas no lo manden dos veces
   c.sent[kind] = now.toISOString();
   await writeConfigJson(FILE, c);
   const stats = await adsStats(c, now);
-  await sendReport(kind.startsWith("semana") ? "semana" : kind, c, stats);
-  return kind;
+  const ok = await sendReport(kind.startsWith("semana") ? "semana" : kind, c, stats).catch((e) => {
+    console.error("[anuncios] seguimiento:", e);
+    return false;
+  });
+  if (!ok) {
+    // No se pierde: se desmarca y se reintenta en una hora; Admin → Marketing muestra el problema
+    delete c.sent[kind];
+    c.failedAt = now.toISOString();
+    c.failedKind = kind;
+  } else {
+    delete c.failedAt;
+    delete c.failedKind;
+  }
+  await writeConfigJson(FILE, c);
+  return ok ? kind : null;
 }

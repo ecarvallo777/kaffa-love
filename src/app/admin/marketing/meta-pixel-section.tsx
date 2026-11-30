@@ -62,6 +62,21 @@ export function MetaPixelSection({ config, campaign, stats }: { config: Config; 
             iniciados, <b>{stats.orders}</b> compras por <b>{clp(stats.revenue)}</b> · gasto estimado {clp(stats.spend)}. Correo de seguimiento el día 3, el día 7 y cada lunes.
           </p>
         )}
+        {campaign?.failedAt && (
+          <p className="mt-2 text-sm text-danger-deep">
+            No se pudo enviar el correo de seguimiento ({new Date(campaign.failedAt).toLocaleString("es-CL", { timeZone: "America/Santiago" })}). Se reintenta cada hora: revisa
+            que el correo de contacto esté bien en Configuración.
+          </p>
+        )}
+        {campaign && Object.keys(campaign.sent).length > 0 && (
+          <p className="mt-1 text-xs text-ink-mute">
+            Enviados:{" "}
+            {Object.entries(campaign.sent)
+              .map(([k, v]) => `${k === "dia3" ? "día 3" : k === "dia7" ? "día 7" : "lunes"} (${new Date(v).toLocaleDateString("es-CL", { timeZone: "America/Santiago" })})`)
+              .join(" · ")}
+            , a la dirección de contacto de Configuración.
+          </p>
+        )}
         <ActionForm action={setAdsCampaignAction} className="mt-3 flex flex-wrap items-end gap-2">
           <Field label="Inicio de la campaña" className="w-44">
             <input name="startDate" type="date" defaultValue={campaign?.startDate} required className={field} />
