@@ -108,11 +108,23 @@ function BundleArt({ product, catalog }: { product: Product; catalog: Catalog })
       {/* Sombra de "mesa" para que se lean como un conjunto */}
       <div className="absolute top-[64%] h-[4%] w-[72%] rounded-full bg-[#5a3a1e]/12 blur-md" />
       <div className="relative flex w-full items-end justify-center gap-[3%]">
-        {shown.map((x) => (
-          <div key={x.product.id} className={`text-ink ${width}`}>
-            <AccessoryIcon slug={x.product.slug} />
-          </div>
-        ))}
+        {shown.map((x, i) =>
+          x.product.image_urls[0] ? (
+            // Fotos reales de los productos como tarjetas superpuestas (hasta que el pack tenga su propia foto)
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={x.product.id}
+              src={x.product.image_urls[0]}
+              alt=""
+              className={`aspect-square rounded-[10%] object-cover shadow-[0_10px_30px_-12px_rgba(60,35,15,0.55)] ring-4 ring-paper ${shown.length >= 3 ? "-mx-[5%] w-[38%]" : "-mx-[4%] w-[50%]"}`}
+              style={{ zIndex: i === 1 ? 3 : 2 - i, transform: `rotate(${[-6, 2, 7][i] ?? 0}deg) translateY(${i === 1 && shown.length >= 3 ? "-6%" : "0"})` }}
+            />
+          ) : (
+            <div key={x.product.id} className={`text-ink ${width}`}>
+              <AccessoryIcon slug={x.product.slug} />
+            </div>
+          ),
+        )}
       </div>
     </div>
   );

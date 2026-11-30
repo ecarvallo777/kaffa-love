@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { captureSource, currentSource } from "@/lib/track";
 import { isWelcomeSource } from "@/lib/welcome";
 import { readConsent } from "@/lib/meta-events";
@@ -15,6 +16,9 @@ const SEEN_KEY = "kaffa-bienvenida-vista";
  */
 export function SourceCapture({ welcomePct }: { welcomePct: number }) {
   const [show, setShow] = useState<string | null>(null);
+  const pathname = usePathname();
+  // En la ficha de un producto no se muestra: tapa la barra de «Agregar» y el descuento ya aparece junto al precio
+  const onProduct = pathname?.startsWith("/producto/");
   useEffect(() => {
     captureSource();
     let source: string | null = null;
@@ -37,7 +41,7 @@ export function SourceCapture({ welcomePct }: { welcomePct: number }) {
     };
   }, [welcomePct]);
 
-  if (!show) return null;
+  if (!show || onProduct) return null;
   const close = () => {
     setShow(null);
     try {
@@ -45,7 +49,7 @@ export function SourceCapture({ welcomePct }: { welcomePct: number }) {
     } catch {}
   };
   return (
-    <div role="dialog" aria-label="Bienvenida" data-testid="bienvenida-banner" className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-3xl bg-ink p-5 text-paper shadow-xl">
+    <div role="dialog" aria-label="Bienvenida" data-testid="bienvenida-banner" className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-3xl bg-ink p-4 text-paper shadow-xl sm:p-5">
       <button type="button" onClick={close} aria-label="Cerrar" className="absolute top-3 right-3 grid size-8 place-items-center rounded-full text-paper/70 hover:bg-paper/10 hover:text-paper">
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
           <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
@@ -60,7 +64,7 @@ export function SourceCapture({ welcomePct }: { welcomePct: number }) {
         </>
       ) : (
         <>
-          <p className="pr-8 font-display text-xl">Te damos la bienvenida a Kaffa Love</p>
+          <p className="pr-8 font-display text-lg sm:text-xl">Te damos la bienvenida a Kaffa Love</p>
           <p className="mt-1 text-sm text-paper/80">
             En tu primera compra tienes <b className="text-paper">{welcomePct} % de descuento</b>. Se aplica solo al pagar.
           </p>

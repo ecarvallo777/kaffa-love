@@ -25,6 +25,7 @@ import { recipeRatio, recipesForProduct } from "@/lib/recipes";
 import { getSettings } from "@/lib/settings";
 import { ShippingEstimate } from "@/components/shipping-estimate";
 import { WhatsAppHelp } from "@/components/whatsapp-help";
+import { WelcomePrice } from "@/components/welcome-price";
 import type { ParcelSize } from "@/lib/shipping";
 export async function generateStaticParams() {
   const catalog = await getCatalog();
@@ -95,7 +96,7 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      <nav aria-label="Ruta" className="pt-6 text-sm text-ink-mute sm:pt-8">
+      <nav aria-label="Ruta" className="hidden pt-6 text-sm text-ink-mute sm:block sm:pt-8">
         <Link href="/" className="hover:text-ink">
           Inicio
         </Link>
@@ -109,14 +110,15 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
         )}
       </nav>
 
-      <div className="mt-6 grid gap-8 md:grid-cols-2 md:gap-12 lg:gap-20">
+      <div className="mt-3 grid gap-5 sm:mt-6 sm:gap-8 md:grid-cols-2 md:gap-12 lg:gap-20">
         {/* Imagen */}
         <div className="md:sticky md:top-32 md:self-start">
-          <div className="relative aspect-square overflow-hidden rounded-3xl bg-paper-2">
+          {/* En celular la foto es más baja para que el nombre, el precio y «Agregar» entren en la primera pantalla */}
+          <div className="relative aspect-[5/4] overflow-hidden rounded-3xl bg-paper-2 sm:aspect-square">
             <ProductArt
               product={product}
               catalog={catalog}
-              className={available ? "" : "opacity-50 grayscale"}
+              className={`max-sm:object-contain ${available ? "" : "opacity-50 grayscale"}`}
             />
             {bundle && bundle.savings > 0 && (
               <span className="absolute top-5 left-5 rounded-full bg-accent px-3 py-1.5 text-sm font-medium text-white">
@@ -132,18 +134,29 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
           <h1 className="mt-3 font-display text-4xl leading-[1.05] font-light tracking-tight text-balance sm:text-5xl">
             {title}
           </h1>
-          {notes.length > 0 && (
-            <p className="mt-3 font-display text-xl text-ink-soft italic">{notes.join(", ")}</p>
-          )}
-
-          <div className="mt-6 flex items-baseline gap-3">
+          <div className="mt-3 flex items-baseline gap-3 sm:mt-5">
             <p className="text-2xl font-medium tabular-nums">{clp(product.price_clp)}</p>
             {bundle && bundle.savings > 0 && (
               <p className="text-ink-mute tabular-nums line-through">{clp(bundle.regular)}</p>
             )}
             <p className="text-sm text-ink-mute">IVA incluido</p>
           </div>
+          {available && (
+            <Suspense>
+              <WelcomePriceLoader priceClp={product.price_clp} />
+            </Suspense>
+          )}
           <StockLine available={available} low={low} maxQty={maxQty} />
+          {notes.length > 0 && (
+            <p className="mt-4 font-display text-xl text-ink-soft italic">{notes.join(", ")}</p>
+          )}
+          {isCoffee && product.sca_score != null && (
+            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-crema/15 px-3 py-1 text-sm font-medium text-ink ring-1 ring-crema/40">
+              <span aria-hidden className="text-crema">★</span>
+              {Number(product.sca_score).toLocaleString("es-CL", { maximumFractionDigits: 2 })} puntos SCA
+              <span className="font-normal text-ink-mute">· café de especialidad</span>
+            </p>
+          )}
 
           {product.description && (
             <p className="mt-6 max-w-prose leading-relaxed text-ink-soft">{product.description}</p>
@@ -176,6 +189,7 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
             <Suspense fallback={<Perk icon="truck" title="Despacho a todo Chile" text="Con Blue Express." />}>
               <ShippingPerkLoader size={isCoffee ? "xs" : "s"} />
             </Suspense>
+            <Perk icon="roast" title="Tostado por nosotros en Santiago" text="Despachamos en 24 a 48 horas hábiles." />
             <Perk icon="store" title="Retiro sin costo" text="Elige retiro en persona en el checkout." />
             <Perk icon="lock" title="Pago seguro" text="Con Mercado Pago. La boleta llega desde Mercado Pago." />
           </ul>
@@ -252,16 +266,23 @@ async function ShippingPerkLoader({ size }: { size: ParcelSize }) {
   );
 }
 
+/** Precio con el descuento de bienvenida para quien llegó por la feria o por un anuncio */
+async function WelcomePriceLoader({ priceClp }: { priceClp: number }) {
+  const { welcomePct } = await getSettings();
+  return welcomePct > 0 ? <WelcomePrice priceClp={priceClp} pct={welcomePct} /> : null;
+}
+
 async function ProductWhatsApp({ name }: { name: string }) {
   const { contactPhone } = await getSettings();
   return <WhatsAppHelp phone={contactPhone} message={`Hola, tengo una duda sobre ${name}`} className="mt-4" />;
 }
 
-function Perk({ icon, title, text, children }: { icon: "truck" | "store" | "lock"; title: string; text: string; children?: React.ReactNode }) {
+function Perk({ icon, title, text, children }: { icon: "truck" | "store" | "lock" | "roast"; title: string; text: string; children?: React.ReactNode }) {
   const paths = {
     truck: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
     store: "M4 10v10h16V10M3 10l2-6h14l2 6M3 10h18M10 20v-6h4v6",
     lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3",
+    roast: "M12 3c3.5 2 5 5 5 9s-2.2 8-5 9c-2.8-1-5-5-5-9s1.5-7 5-9ZM12 4c-1.5 3-1.5 6 0 8s1.5 5 0 8",
   };
   return (
     <li className="flex gap-3 py-3.5">

@@ -41,3 +41,11 @@ export function christmasMessage(today = todayInChile()): string | null {
 }
 
 export const fmtCutoff = (iso: string) => `${day(iso)} de diciembre`;
+
+/** Versión corta para celular (una línea) */
+export function christmasShort(today = todayInChile()): string | null {
+  if (today >= CHRISTMAS.end) return null;
+  if (today <= CHRISTMAS.regiones) return `Navidad: compra hasta el ${day(CHRISTMAS.regiones)}/12 (regiones) o el ${day(CHRISTMAS.santiago)}/12 (Santiago)`;
+  if (today <= CHRISTMAS.santiago) return `Navidad: en Santiago, compra hasta el ${day(CHRISTMAS.santiago)}/12`;
+  return "Los despachos de hoy podrían llegar después de Navidad";
+}

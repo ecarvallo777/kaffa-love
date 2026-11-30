@@ -94,9 +94,9 @@ export function SantaHat() {
 export function GiftRibbon() {
   if (!useSeason(false)) return null;
   return (
-    <div aria-hidden className="pointer-events-none absolute top-0 right-0 size-28 overflow-hidden rounded-tr-2xl">
-      <div className="absolute top-7 -right-10 w-44 rotate-45 bg-danger py-1 text-center text-[0.65rem] font-medium tracking-[0.14em] text-white uppercase shadow">
-        Para regalar
+    <div aria-hidden className="pointer-events-none absolute top-0 right-0 size-24 overflow-hidden rounded-tr-2xl">
+      <div className="absolute top-5 -right-9 w-36 rotate-45 bg-danger py-1 text-center text-[0.65rem] font-medium tracking-[0.14em] text-white uppercase shadow">
+        Regalo
       </div>
     </div>
   );
@@ -153,25 +153,32 @@ export function KaffitoSled({ height = 72 }: { height?: number }) {
  * escena nocturna con pinos sobre la nieve por donde pasa Kaffito con su trineo.
  * Se muestra desde el primer render (estamos en temporada al publicarla) para no mover la página.
  */
-export function ChristmasBand({ text }: { text: string | null }) {
+export function ChristmasBand({ text, short }: { text: string | null; short?: string | null }) {
   if (!useSeason(true)) return null;
   return (
     <div
       data-testid="aviso-navidad"
-      className="relative h-[108px] overflow-hidden text-white sm:h-[100px]"
+      className="relative h-[78px] overflow-hidden text-white sm:h-[100px]"
       style={{
         background:
           "radial-gradient(1.5px 1.5px at 12% 30%, #fff8 50%, transparent 51%), radial-gradient(1.5px 1.5px at 33% 18%, #fff6 50%, transparent 51%), radial-gradient(2px 2px at 58% 26%, #fff7 50%, transparent 51%), radial-gradient(1.5px 1.5px at 79% 14%, #fff6 50%, transparent 51%), radial-gradient(1.5px 1.5px at 91% 34%, #fff7 50%, transparent 51%), linear-gradient(180deg, #1c4229 0%, #2b5f3c 100%)",
       }}
     >
-      <p className="relative z-20 mx-auto max-w-3xl px-4 pt-2 text-center text-xs leading-snug font-medium sm:text-sm">{text ?? " "}</p>
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[64px]">
-        <TreeRow count={60} colors={["#4a8a5c", "#6aa57a"]} className="absolute inset-x-0 bottom-2 h-10 opacity-80" />
+      {/* En celular, una línea corta y una escena más baja: el producto debe verse en la primera pantalla */}
+      <p className="relative z-20 truncate px-4 pt-1.5 text-center text-[0.7rem] font-medium sm:hidden">{short ?? text ?? " "}</p>
+      <p className="relative z-20 mx-auto hidden max-w-3xl px-4 pt-2 text-center text-sm leading-snug font-medium sm:block">{text ?? " "}</p>
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[54px] sm:h-[64px]">
+        <TreeRow count={60} colors={["#4a8a5c", "#6aa57a"]} className="absolute inset-x-0 bottom-2 h-10 origin-bottom scale-75 opacity-80 sm:scale-100" />
         <svg viewBox="0 0 1200 20" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-3 w-full">
           <path d="M0 8 Q100 0 200 7 T400 6 T600 8 T800 5 T1000 7 T1200 6 V20 H0 Z" fill="#f6f0e7" />
         </svg>
         <div className="absolute inset-x-0 bottom-1.5 h-full">
-          <KaffitoSled height={56} />
+          <div className="sm:hidden">
+            <KaffitoSled height={44} />
+          </div>
+          <div className="hidden sm:block">
+            <KaffitoSled height={56} />
+          </div>
         </div>
       </div>
     </div>
