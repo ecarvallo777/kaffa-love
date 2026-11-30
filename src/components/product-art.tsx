@@ -1,5 +1,5 @@
 import type { Catalog, Product } from "@/lib/catalog-types";
-import { bundleDetails, displayName } from "@/lib/catalog-utils";
+import { bundleCollage, bundleDetails, displayName } from "@/lib/catalog-utils";
 
 /*
  * Ilustraciones provisorias mientras no haya fotos de producto.
@@ -25,13 +25,7 @@ export function ProductArt({
   catalog: Catalog;
   className?: string;
 }) {
-  const collage =
-    product.type === "promocion" &&
-    (() => {
-      const { items } = bundleDetails(product, catalog);
-      return items.length > 1 && items.every((x) => x.product.image_urls[0]);
-    })();
-  if (product.image_urls[0] && !collage) {
+  if (product.image_urls[0] && !bundleCollage(product, catalog)) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img

@@ -40,6 +40,16 @@ export function bundleDetails(p: Product, catalog: Catalog) {
   return { items, regular, savings: Math.max(0, regular - p.price_clp) };
 }
 
+/**
+ * Las promociones se muestran como collage de las fotos de sus productos (en la tienda y en el
+ * catálogo de Meta y Google) cuando todos sus productos tienen foto.
+ */
+export function bundleCollage(p: Product, catalog: Catalog) {
+  if (p.type !== "promocion") return false;
+  const { items } = bundleDetails(p, catalog);
+  return items.length > 1 && items.every((x) => x.product.image_urls[0]);
+}
+
 /** Hay que elegir molienda: un café o una promoción que incluye café (una molienda para todo el pack) */
 export function needsGrind(p: Product, catalog: Catalog) {
   if (p.type === "cafe") return true;
