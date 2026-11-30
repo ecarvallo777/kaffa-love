@@ -26,6 +26,8 @@ import { getSettings } from "@/lib/settings";
 import { ShippingEstimate } from "@/components/shipping-estimate";
 import { WhatsAppHelp } from "@/components/whatsapp-help";
 import { WelcomePrice } from "@/components/welcome-price";
+import { ReviewsSection, ReviewsSummary } from "@/components/product-reviews";
+import { getProductReviews } from "@/lib/reviews";
 import type { ParcelSize } from "@/lib/shipping";
 export async function generateStaticParams() {
   const catalog = await getCatalog();
@@ -67,7 +69,7 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
   const parent = category?.parent_id ? categoryById(catalog, category.parent_id) : null;
   const bundle = product.type === "promocion" ? bundleDetails(product, catalog) : null;
   const isCoffee = product.type === "cafe";
-  const recipes = isCoffee ? await recipesForProduct(product.id) : [];
+  const [recipes, reviews] = await Promise.all([isCoffee ? recipesForProduct(product.id) : Promise.resolve([]), getProductReviews(product.id)]);
 
   const eyebrow = isCoffee
     ? [product.origin ?? subtitle, "250 g"].filter(Boolean).join(" · ")
@@ -84,6 +86,19 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
     ...(product.image_urls[0] ? { image: product.image_urls } : {}),
     brand: { "@type": "Brand", name: "Kaffa Love" },
     ...(product.origin ? { countryOfOrigin: product.origin } : {}),
+    // Solo reseñas reales de compras verificadas (Admin → Reseñas)
+    ...(reviews.count
+      ? {
+          aggregateRating: { "@type": "AggregateRating", ratingValue: reviews.average, reviewCount: reviews.count, bestRating: 5, worstRating: 1 },
+          review: reviews.reviews.slice(0, 5).map((r) => ({
+            "@type": "Review",
+            reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5 },
+            author: { "@type": "Person", name: r.displayName },
+            datePublished: r.createdAt.slice(0, 10),
+            ...(r.comment ? { reviewBody: r.comment } : {}),
+          })),
+        }
+      : {}),
     offers: {
       "@type": "Offer",
       price: product.price_clp,
@@ -134,6 +149,7 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
           <h1 className="mt-3 font-display text-4xl leading-[1.05] font-light tracking-tight text-balance sm:text-5xl">
             {title}
           </h1>
+          <ReviewsSummary summary={reviews} />
           <div className="mt-3 flex items-baseline gap-3 sm:mt-5">
             <p className="text-2xl font-medium tabular-nums">{clp(product.price_clp)}</p>
             {bundle && bundle.savings > 0 && (
@@ -232,6 +248,8 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
           <GrindGuide compact />
         </div>
       )}
+
+      <ReviewsSection summary={reviews} />
 
       <Related product={product} catalog={catalog} />
     </div>

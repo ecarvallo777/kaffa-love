@@ -1,3 +1,4 @@
+import { reviewUrl } from "@/lib/reviews";
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSettings } from "@/lib/settings";
@@ -14,7 +15,8 @@ import type { Grind } from "@/lib/catalog-types";
  * Correos automáticos para vender más (docs/VENTAS-Y-AGENTES.md):
  *  - Carrito abandonado: reserva vencida sin pago → "tu café te está esperando".
  *  - Recompra: N días después de comprar café → "¿se te está acabando?".
- *  - Reseña: una semana después de pagar → "¿cómo estuvo tu café?" (enlace de Google).
+ *  - Reseña: una semana después de pagar → "¿cómo estuvo tu café?" (formulario de reseñas de la
+ *    tienda, con enlace firmado; al terminar invita a dejarla también en Google).
  * Solo a clientes que aceptaron novedades, una vez por pedido, sin insistir:
  * no se envían si el cliente ya compró después, y hay un mínimo de días entre correos.
  * Los ejecuta la tarea periódica (/api/cron/expirar-reservas).
@@ -122,7 +124,7 @@ ${footer(c.email)}`,
   };
 }
 
-export function reviewEmail(c: Pick<Customer, "email" | "name">, items: Item[], reviewUrl: string) {
+export function reviewEmail(c: Pick<Customer, "email" | "name">, items: Item[], url: string) {
   const name = firstName(c);
   return {
     subject: "¿Cómo estuvo tu café?",
@@ -130,8 +132,8 @@ export function reviewEmail(c: Pick<Customer, "email" | "name">, items: Item[], 
       `${name ? `${escapeHtml(name)}, ¿c` : "¿C"}ómo estuvo tu café?`,
       `<p>Hace unos días recibiste tu pedido de Kaffa Love:</p>
 ${itemsTable(items)}
-<p>Somos un tostador pequeño y tu opinión nos ayuda mucho a que más gente nos encuentre. ¿Nos dejas una reseña? Toma menos de un minuto.</p>
-${button(escapeHtml(reviewUrl), "Dejar mi reseña")}
+<p>Somos un tostador pequeño y tu opinión nos ayuda mucho a que más gente nos encuentre. ¿Nos cuentas qué te pareció? Toma menos de un minuto.</p>
+${button(escapeHtml(url), "Dar mi opinión")}
 <p style="color:#8b7c70;font-size:13px">Si algo no salió bien, responde este correo y lo solucionamos.</p>
 ${footer(c.email)}`,
     ),
@@ -160,7 +162,7 @@ export async function sendAutomationSamples(to: string, name: string | null) {
   const mails = [
     abandonEmail(who, items, order.id),
     repurchaseEmail(who, coffeeItems, order.id, coffeeById.get(coffeeItems[0].product_id)!, settings.repurchaseDays),
-    reviewEmail(who, items, settings.reviewUrl || `${siteUrl()}/?falta=enlace-de-resenas`),
+    reviewEmail(who, items, reviewUrl(order.id)),
   ];
   for (const m of mails) {
     const ok = await sendEmail({ to, subject: `[Ejemplo] ${m.subject}`, html: m.html });
@@ -246,7 +248,7 @@ export async function runRepurchaseEmails() {
 
 export async function runReviewEmails() {
   const settings = await getSettings();
-  if (!automationsActive() || !settings.emailReview || !settings.reviewUrl) return 0;
+  if (!automationsActive() || !settings.emailReview) return 0;
   const now = Date.now();
   const { data } = await createAdminClient()
     .from("orders")
@@ -266,7 +268,7 @@ export async function runReviewEmails() {
     if (await alreadyContacted("correo_resena", o.id, o.customer_id, 90)) continue;
 
     const c = o.customers;
-    const ok = await sendEmail({ to: c.email, ...reviewEmail(c, o.order_items, settings.reviewUrl) });
+    const ok = await sendEmail({ to: c.email, ...reviewEmail(c, o.order_items, reviewUrl(o.id)) });
     if (!ok) break;
     await logEvent("correo_resena", "order", o.id, { customer_id: o.customer_id, pedido: o.number });
     sent++;

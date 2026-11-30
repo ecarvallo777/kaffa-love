@@ -20,6 +20,7 @@ La tienda online, la feria y los futuros agentes usan esta misma base de datos.
 | `stock_movements` | Cada cambio de stock con su motivo: pedido, liberación, compra, ajuste, migración o inicio de jornada. |
 | `events` | Hechos importantes del negocio (pedido creado, pago confirmado, venta de feria…). Es la materia prima de los reportes y agentes. |
 | `staff` | Personal autorizado y su rol: **admin** u **operador** de feria. |
+| `product_reviews` | Reseñas de productos de quienes compraron (una por producto y pedido): estrellas, comentario, nombre a mostrar, estado (**pendiente**, **publicada** o **rechazada**) y la respuesta de la tienda. Solo la usa el servidor. |
 
 ## Reglas que la base de datos garantiza
 

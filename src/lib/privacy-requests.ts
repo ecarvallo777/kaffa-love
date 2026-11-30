@@ -8,7 +8,7 @@ import { loadServerCart, saveServerCart } from "@/lib/server-cart";
  * Se atienden desde Admin → Clientes cuando un cliente lo pide por correo; la ley da 30 días
  * corridos para responder. Cada atención queda registrada en `events` (sin datos personales).
  *
- * La supresión borra nombre, correo, teléfono, direcciones, cuenta y carrito, pero conserva los
+ * La supresión borra nombre, correo, teléfono, direcciones, cuenta, carrito y reseñas, pero conserva los
  * pedidos (montos, productos, comuna) porque la ley tributaria obliga a guardar el respaldo de
  * las ventas por 6 años: quedan a nombre de «Cliente eliminado».
  */
@@ -30,6 +30,7 @@ export async function exportCustomerData(customerId: string, by: string) {
   if (!customer) throw new Error("No encontramos al cliente.");
   const ids = (orders ?? []).map((o) => o.id);
   const { data: gifts } = ids.length ? await db.from("events").select("entity_id, data").eq("type", "regalo").in("entity_id", ids) : { data: [] };
+  const { data: reviews } = await db.from("product_reviews").select("rating, comment, display_name, status, created_at, products (name)").eq("customer_id", customerId);
   await logEvent("datos_exportados", "customer", customerId, { por: by });
   return {
     responsable: "Kaffa Love SpA (RUT 78.181.139-4) · contacto@kaffalove.cl",
@@ -60,6 +61,14 @@ export async function exportCustomerData(customerId: string, by: string) {
       regalo: gifts?.find((g) => g.entity_id === o.id)?.data ?? null,
     })),
     carrito_guardado: cart ?? [],
+    resenas: (reviews ?? []).map((r) => ({
+      producto: (r.products as unknown as { name: string } | null)?.name ?? null,
+      estrellas: r.rating,
+      comentario: r.comment,
+      nombre_publicado: r.display_name,
+      estado: r.status,
+      fecha: r.created_at,
+    })),
   };
 }
 
@@ -89,6 +98,8 @@ export async function deleteCustomerData(customerId: string, by: string) {
   if (orderIds.length) await db.from("events").delete().in("type", ["meta_atribucion", "regalo"]).in("entity_id", orderIds);
 
   await db.from("addresses").delete().eq("customer_id", customerId);
+  // Reseñas: llevan su opinión y el nombre que mostró (si la tabla aún no existe, no hay nada que borrar)
+  await db.from("product_reviews").delete().eq("customer_id", customerId);
   await saveServerCart(customerId, []).catch(() => {});
   const { error } = await db
     .from("customers")

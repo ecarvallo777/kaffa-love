@@ -3,7 +3,9 @@ import { bundleDetails, displayName } from "@/lib/catalog-utils";
 
 /*
  * Ilustraciones provisorias mientras no haya fotos de producto.
- * Si el producto tiene image_urls, se usa la primera foto.
+ * Si el producto tiene image_urls, se usa la primera foto. Las promociones se muestran en la tienda
+ * con las fotos de sus productos como tarjetas (si todos tienen foto), aunque tengan foto propia:
+ * esa foto propia se usa en el catálogo de Meta y Google.
  */
 
 const LABEL_COLORS = ["#b4432c", "#3d5944", "#c4873a", "#2f4a68", "#7a4b6e", "#a35d2a"];
@@ -23,7 +25,13 @@ export function ProductArt({
   catalog: Catalog;
   className?: string;
 }) {
-  if (product.image_urls[0]) {
+  const collage =
+    product.type === "promocion" &&
+    (() => {
+      const { items } = bundleDetails(product, catalog);
+      return items.length > 1 && items.every((x) => x.product.image_urls[0]);
+    })();
+  if (product.image_urls[0] && !collage) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img

@@ -145,11 +145,11 @@ export default async function SettingsPage() {
             <input type="checkbox" name="emailReview" defaultChecked={s.emailReview} className="mt-1 size-4 accent-accent" />
             <span>
               <span className="font-medium">Pedido de reseña</span>
-              <span className="block text-sm text-ink-soft">Una semana después de pagar, le pedimos que cuente cómo le fue con una reseña. Como máximo una vez cada 90 días por cliente.</span>
+              <span className="block text-sm text-ink-soft">Una semana después de pagar, le pedimos que opine sobre lo que compró en el formulario de la tienda (las reseñas se publican desde Admin → Reseñas). Como máximo una vez cada 90 días por cliente.</span>
             </span>
           </label>
           <div className="mt-4">
-            <Field label="Enlace para dejar la reseña" hint="En tu perfil de empresa de Google: «Pedir reseñas» → copia el enlace. Sin enlace, este correo no se envía.">
+            <Field label="Enlace de reseñas en Google (opcional)" hint="En tu perfil de empresa de Google: «Pedir reseñas» → copia el enlace. Después de opinar en la tienda, invitamos al cliente a dejarla también en Google.">
               <input name="reviewUrl" type="url" placeholder="https://g.page/r/…/review" defaultValue={s.reviewUrl} className={field} />
             </Field>
           </div>
