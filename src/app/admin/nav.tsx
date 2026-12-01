@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 const GROUPS = [
   { label: "Inicio", items: [["/admin", "Resumen"]] },
   { label: "Finanzas", items: [["/admin/reportes", "Reportes"], ["/admin/gastos", "Gastos"]] },
-  { label: "Ventas", items: [["/admin/pedidos", "Pedidos"], ["/admin/clientes", "Clientes"], ["/admin/ferias", "Ferias"]] },
+  { label: "Ventas", items: [["/admin/pedidos", "Pedidos"], ["/admin/clientes", "Clientes"], ["/admin/mensajes", "Mensajes"], ["/admin/ferias", "Ferias"]] },
   { label: "Catálogo", items: [["/admin/productos", "Productos"], ["/admin/precios", "Precios"], ["/admin/recetas", "Recetas"], ["/admin/resenas", "Reseñas"]] },
   { label: "Bodega", items: [["/admin/stock", "Stock"], ["/admin/inventario", "Inventario"], ["/admin/compras", "Compras"]] },
   { label: "Marketing", items: [["/admin/marketing", "Plan e Instagram"]] },
