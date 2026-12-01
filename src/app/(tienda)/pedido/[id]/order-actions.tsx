@@ -54,7 +54,8 @@ export function OrderActions({
             {pending ? "Conectando…" : "Ir a pagar"}
           </button>
           <span className="text-sm opacity-80 tabular-nums">
-            Reserva válida por {m}:{s}
+            {/* Pedidos armados por la tienda pueden durar horas o días */}
+            Reserva válida por {m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m}:${s}`}
           </span>
         </div>
         {error && <p className="mt-3 text-sm">{error}</p>}
