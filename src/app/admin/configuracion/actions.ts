@@ -46,6 +46,17 @@ export async function saveStoreSettings(_prev: ActionResult, form: FormData): Pr
     }
     communeRates.push({ commune, priceXsClp, priceClp, priceMClp, priceLClp });
   }
+  const boxes: Settings["boxes"] = [];
+  for (let i = 0; i < Number(form.get("boxRows") ?? 0); i++) {
+    const name = String(form.get(`bname_${i}`) ?? "").trim();
+    if (!name) continue;
+    const cm = (k: string) => Number(String(form.get(`${k}_${i}`) ?? "").replace(",", "."));
+    const [lengthCm, widthCm, heightCm] = [cm("bl"), cm("bw"), cm("bh")];
+    if (![lengthCm, widthCm, heightCm].every((v) => Number.isFinite(v) && v > 0 && v <= 200)) return { error: `Revisa las medidas (en cm) de «${name}».` };
+    const size = String(form.get(`bsize_${i}`) ?? "s");
+    if (!["xs", "s", "m", "l"].includes(size)) return { error: `Elige la talla de «${name}».` };
+    boxes.push({ name, lengthCm, widthCm, heightCm, size: size as Settings["boxes"][number]["size"] });
+  }
   const freeRaw = String(form.get("freeShippingFromClp") ?? "").replace(/[.$\s]/g, "");
   const free = freeRaw ? Number(freeRaw) : null;
   if (free !== null && (!Number.isInteger(free) || free <= 0)) return { error: "El monto para despacho gratis no es válido." };
@@ -74,6 +85,7 @@ export async function saveStoreSettings(_prev: ActionResult, form: FormData): Pr
       ...current,
       shippingRates: rates,
       communeRates,
+      boxes,
       freeShippingFromClp: free,
       contactEmail: String(form.get("contactEmail") ?? "").trim(),
       contactPhone: String(form.get("contactPhone") ?? "").trim(),

@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { downloadText } from "@/lib/config-store";
 import { REGIONES } from "@/lib/chile";
-import { rateFor, ratePrice, type CommuneRate, type ParcelSize } from "@/lib/shipping";
+import { rateFor, ratePrice, type CommuneRate, type ParcelSize, type ShippingBox } from "@/lib/shipping";
 
 /*
  * Configuración de la tienda que se edita desde la administración.
@@ -28,6 +28,8 @@ export type Settings = {
   shippingRates: ShippingRate[];
   /** Comunas con tarifa propia (otra zona de Blue Express que su región) */
   communeRates: CommuneRate[];
+  /** Cajas en que se despacha y la talla con que las cobra Blue Express (ver src/lib/shipping.ts) */
+  boxes: ShippingBox[];
   /** Despacho gratis desde este subtotal (null = nunca) */
   freeShippingFromClp: number | null;
   contactEmail: string;
@@ -98,6 +100,13 @@ export const DEFAULT_SETTINGS: Settings = {
     priceMClp: BX_TARIFF.extremo.m,
     priceLClp: BX_TARIFF.extremo.l,
   })),
+  // Cajas de la tienda (medidas interiores). La grande da 3,0 kg volumétricos, justo en el límite de S:
+  // medida por fuera pasa a M, así que parte como M (se puede cambiar en Configuración)
+  boxes: [
+    { name: "Caja chica", lengthCm: 25, widthCm: 15, heightCm: 12, size: "s" },
+    { name: "Caja plana (autoarmable)", lengthCm: 30, widthCm: 25, heightCm: 10, size: "s" },
+    { name: "Caja grande", lengthCm: 30, widthCm: 20, heightCm: 20, size: "m" },
+  ],
   freeShippingFromClp: null,
   contactEmail: "",
   contactPhone: "",

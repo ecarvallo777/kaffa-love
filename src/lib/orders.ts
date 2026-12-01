@@ -298,7 +298,8 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
   let shippingService: string | null = null;
   let pickupLocationId: string | null = null;
   if (input.delivery === "despacho") {
-    // Tamaño del paquete por peso real o volumétrico (las promociones se abren en sus productos)
+    // Talla de la caja en que caben los productos (las promociones se abren en sus productos)
+    const settings = await getSettings();
     const comps = (priced.bundleItems ?? []).map((b) => ({ id: b.product_id, ...(b.products as unknown as Omit<PackProductRow, "id">) }));
     const size = parcelSize(
       parcelItems(
@@ -306,8 +307,8 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
         [...priced.lines.map((l) => l.product as PackProductRow), ...comps],
         (priced.bundleItems ?? []).map((b) => ({ bundle_id: b.bundle_id, product_id: b.product_id, quantity: b.quantity })),
       ),
+      settings.boxes,
     );
-    const settings = await getSettings();
     // El precio equipo no tiene despacho gratis
     const quote = shippingQuote(isStaff ? { ...settings, freeShippingFromClp: null } : settings, input.address!.region, input.address!.commune, priced.subtotal, size);
     if (!quote) return { ok: false, errors: ["Por ahora no despachamos a esa región. Puedes elegir retiro."] };

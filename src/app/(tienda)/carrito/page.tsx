@@ -14,6 +14,7 @@ export default async function CartPage() {
         catalog={catalog}
         freeShippingFromClp={settings.freeShippingFromClp}
         rates={settings.shippingRates.filter((r) => r.enabled)}
+        boxes={settings.boxes}
         contactPhone={settings.contactPhone}
       />
     </div>

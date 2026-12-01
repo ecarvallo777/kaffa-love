@@ -2,44 +2,62 @@ import type { ProductType } from "@/lib/catalog-types";
 
 /*
  * Tamaño del paquete para Blue Express (tarifario pyme, https://www.blue.cl/docs/enviar/tarifario-pyme.pdf).
- * Blue Express cobra por el mayor entre el peso real y el peso volumétrico (largo × ancho × alto en
- * cm / 4.000) y define los tamaños por ese peso:
- *   XS hasta 0,5 kg · S hasta 3 kg · M hasta 6 kg · L hasta 20 kg
- * Excepción: 1 bolsa de café sola va como XS (así lo acepta Blue Express hoy).
- * El volumen de la caja se estima con las medidas de cada producto (Admin → Productos) más un
- * margen por la caja y el relleno; si un producto no tiene medidas, se usa un valor por tipo.
+ * Blue Express cobra por el mayor entre el peso real y el volumétrico (largo × ancho × alto en cm / 4.000)
+ * y define las tallas por ese peso: XS hasta 0,5 kg · S hasta 3 kg · M hasta 6 kg · L hasta 20 kg.
+ *
+ * Como la tienda despacha en pocas cajas (Admin → Configuración → Cajas), lo que se cobra es la talla
+ * de la caja: se elige la más chica en que caben los productos (cada uno con sus medidas de la ficha,
+ * o un tamaño por tipo si no las tiene) y se usa la talla configurada para esa caja.
+ * Excepción: 1 bolsa de café sola va como XS (en sobre).
  * Se usa igual en el navegador (carrito, checkout) y en el servidor (precio final).
  */
 
 export const XS_MAX_BAGS = 1;
-const VOLUMETRIC_DIVISOR = 4000;
-/** La caja y el relleno ocupan más que los productos juntos */
-const PACKING_FACTOR = 1.3;
-/** Peso de la caja y el relleno */
-const PACKAGING_G = 200;
+export const VOLUMETRIC_DIVISOR = 4000;
+/** Parte de la caja que se puede llenar con productos (el resto es relleno y holgura) */
+const FILL = 0.85;
 
 export type ParcelSize = "xs" | "s" | "m" | "l";
+export const PARCEL_SIZES: ParcelSize[] = ["xs", "s", "m", "l"];
 export const PARCEL_LABEL: Record<ParcelSize, string> = { xs: "XS", s: "S", m: "M", l: "L" };
+/** Peso máximo de cada talla (kg) */
+const SIZE_MAX_KG: Record<ParcelSize, number> = { xs: 0.5, s: 3, m: 6, l: 20 };
+
+/** Caja de despacho y la talla con que la cobra Blue Express */
+export type ShippingBox = { name: string; lengthCm: number; widthCm: number; heightCm: number; size: ParcelSize };
+
+/** Talla que corresponde a una caja por su peso volumétrico (sugerencia al configurarla) */
+export function suggestedBoxSize(b: Pick<ShippingBox, "lengthCm" | "widthCm" | "heightCm">): ParcelSize {
+  const kg = (b.lengthCm * b.widthCm * b.heightCm) / VOLUMETRIC_DIVISOR;
+  return kg <= SIZE_MAX_KG.xs ? "xs" : kg <= SIZE_MAX_KG.s ? "s" : kg <= SIZE_MAX_KG.m ? "m" : "l";
+}
 
 /** Peso y medidas de un producto (desde la ficha; pueden faltar) */
 export type Dimensions = { weight_g?: number | null; length_cm?: number | null; width_cm?: number | null; height_cm?: number | null };
 type PackProduct = Dimensions & { id: string; type: ProductType };
 
+/** Le faltan medidas: la tienda usa un tamaño estimado y puede elegir mal la caja */
+export const missingDimensions = (p: Dimensions & { type: ProductType }) => p.type !== "promocion" && p.type !== "preparado" && !(p.length_cm && p.width_cm && p.height_cm);
+
 /** Valores por tipo cuando un producto no tiene peso o medidas */
-const DEFAULTS: Record<ProductType, { g: number; cm3: number }> = {
-  cafe: { g: 300, cm3: 20 * 12 * 7 },
-  accesorio: { g: 500, cm3: 18 * 15 * 15 },
-  promocion: { g: 0, cm3: 0 }, // se calcula con sus productos
-  preparado: { g: 300, cm3: 10 * 10 * 12 },
+const DEFAULTS: Record<ProductType, { g: number; dims: [number, number, number] }> = {
+  cafe: { g: 300, dims: [20, 12, 7] },
+  // Un accesorio chico (taza, filtros): los grandes deben tener sus medidas en la ficha
+  accesorio: { g: 400, dims: [15, 12, 10] },
+  promocion: { g: 0, dims: [0, 0, 0] }, // se calcula con sus productos
+  preparado: { g: 300, dims: [12, 10, 10] },
 };
+
+/** Una unidad a empacar: peso (g) y medidas ordenadas de mayor a menor (cm) */
+export type ParcelItem = { type: ProductType; qty: number; g: number; dims: [number, number, number] };
+
+const sorted = (d: number[]) => [...d].sort((a, b) => b - a) as [number, number, number];
 
 function unit(p: PackProduct) {
   const d = DEFAULTS[p.type];
-  const cm3 = p.length_cm && p.width_cm && p.height_cm ? p.length_cm * p.width_cm * p.height_cm : d.cm3;
-  return { g: p.weight_g ?? d.g, cm3 };
+  const dims = p.length_cm && p.width_cm && p.height_cm ? sorted([p.length_cm, p.width_cm, p.height_cm]) : d.dims;
+  return { g: p.weight_g ?? d.g, dims };
 }
-
-export type ParcelItem = { type: ProductType; qty: number; g: number; cm3: number };
 
 /** Líneas de un carrito o pedido → unidades a empacar (las promociones se abren en sus productos) */
 export function parcelItems(
@@ -47,42 +65,56 @@ export function parcelItems(
   products: PackProduct[],
   bundleItems: { bundle_id: string; product_id: string; quantity: number }[],
 ): ParcelItem[] {
+  const fallback = { g: DEFAULTS.accesorio.g, dims: DEFAULTS.accesorio.dims };
   const out: ParcelItem[] = [];
   for (const l of lines) {
     const p = products.find((x) => x.id === l.productId);
     if (!p) {
-      out.push({ type: "accesorio", qty: l.qty, ...{ g: DEFAULTS.accesorio.g, cm3: DEFAULTS.accesorio.cm3 } });
-      continue;
-    }
-    if (p.type === "promocion") {
+      out.push({ type: "accesorio", qty: l.qty, ...fallback });
+    } else if (p.type === "promocion") {
       for (const b of bundleItems.filter((x) => x.bundle_id === p.id)) {
         const c = products.find((x) => x.id === b.product_id);
-        const u = c ? unit(c) : { g: DEFAULTS.accesorio.g, cm3: DEFAULTS.accesorio.cm3 };
-        out.push({ type: c?.type ?? "accesorio", qty: l.qty * b.quantity, ...u });
+        out.push({ type: c?.type ?? "accesorio", qty: l.qty * b.quantity, ...(c ? unit(c) : fallback) });
       }
     } else out.push({ type: p.type, qty: l.qty, ...unit(p) });
   }
   return out;
 }
 
-/** Peso que cobra Blue Express (kg): el mayor entre el real y el volumétrico */
-export function billableKg(items: ParcelItem[]) {
-  const realKg = (items.reduce((s, i) => s + i.g * i.qty, 0) + PACKAGING_G) / 1000;
-  const volumeKg = (items.reduce((s, i) => s + i.cm3 * i.qty, 0) * PACKING_FACTOR) / VOLUMETRIC_DIVISOR;
-  return Math.max(realKg, volumeKg);
+/** Caben los productos en la caja: el más grande entra (girándolo) y el volumen total deja espacio al relleno */
+function fits(items: ParcelItem[], box: ShippingBox) {
+  const b = sorted([box.lengthCm, box.widthCm, box.heightCm]);
+  if (items.some((i) => i.dims[0] > b[0] || i.dims[1] > b[1] || i.dims[2] > b[2])) return false;
+  const volume = items.reduce((s, i) => s + i.dims[0] * i.dims[1] * i.dims[2] * i.qty, 0);
+  return volume <= b[0] * b[1] * b[2] * FILL;
 }
 
-export function parcelSize(items: ParcelItem[]): ParcelSize {
+export type Package = { size: ParcelSize; box: ShippingBox | null; /** No cupo en ninguna caja: revisar a mano */ oversize: boolean };
+
+/**
+ * Caja y talla de un pedido: la caja más chica en que cabe todo; la talla es la de la caja, salvo que
+ * el peso real la supere. Sin cajas configuradas se usa el peso de los productos (mínimo S).
+ */
+export function choosePackage(items: ParcelItem[], boxes: ShippingBox[]): Package {
   const onlyCoffee = items.length > 0 && items.every((i) => i.type === "cafe");
-  const bags = items.reduce((s, i) => s + i.qty, 0);
-  if (onlyCoffee && bags <= XS_MAX_BAGS) return "xs";
-  const kg = billableKg(items);
-  return kg <= 3 ? "s" : kg <= 6 ? "m" : "l";
+  const units = items.reduce((s, i) => s + i.qty, 0);
+  if (onlyCoffee && units <= XS_MAX_BAGS) return { size: "xs", box: null, oversize: false };
+  const realKg = items.reduce((s, i) => s + i.g * i.qty, 0) / 1000 + 0.2;
+  const bySize = (s: ParcelSize) => PARCEL_SIZES.find((x) => PARCEL_SIZES.indexOf(x) >= PARCEL_SIZES.indexOf(s) && realKg <= SIZE_MAX_KG[x]) ?? "l";
+  const candidates = [...boxes].sort((a, b) => a.lengthCm * a.widthCm * a.heightCm - b.lengthCm * b.widthCm * b.heightCm);
+  const box = candidates.find((b) => fits(items, b)) ?? null;
+  if (box) return { size: bySize(box.size), box, oversize: false };
+  // No cupo: la caja más grande (o varias), se cobra L y se avisa en el pedido
+  return { size: boxes.length ? "l" : bySize("s"), box: candidates.at(-1) ?? null, oversize: boxes.length > 0 };
+}
+
+export function parcelSize(items: ParcelItem[], boxes: ShippingBox[]): ParcelSize {
+  return choosePackage(items, boxes).size;
 }
 
 export type SizedRate = { priceClp: number; priceXsClp?: number | null; priceMClp?: number | null; priceLClp?: number | null };
 
-/** Tarifa según el tamaño; si falta la de un tamaño, se usa la siguiente disponible */
+/** Tarifa según la talla; si falta la de una talla, se usa la siguiente disponible */
 export function ratePrice(rate: SizedRate, size: ParcelSize) {
   if (size === "xs") return rate.priceXsClp || rate.priceClp;
   if (size === "m") return rate.priceMClp || rate.priceLClp || rate.priceClp;

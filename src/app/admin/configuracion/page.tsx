@@ -1,5 +1,8 @@
 import { connection } from "next/server";
 import { getSettings } from "@/lib/settings";
+import { PARCEL_LABEL, PARCEL_SIZES, VOLUMETRIC_DIVISOR, missingDimensions, suggestedBoxSize } from "@/lib/shipping";
+import { getCatalog } from "@/lib/catalog";
+import Link from "next/link";
 import { requireStaff } from "@/lib/auth";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Field, PageHeader, btn, field } from "@/components/admin/ui";
@@ -9,7 +12,8 @@ export const metadata = { title: "Configuración" };
 
 export default async function SettingsPage() {
   await connection();
-  const [s, staff] = await Promise.all([getSettings(), requireStaff(["admin"], "/admin/configuracion")]);
+  const [s, staff, catalog] = await Promise.all([getSettings(), requireStaff(["admin"], "/admin/configuracion"), getCatalog()]);
+  const noDims = catalog.products.filter(missingDimensions);
   return (
     <>
       <PageHeader
@@ -72,6 +76,62 @@ export default async function SettingsPage() {
             </table>
           </div>
           <input type="hidden" name="communeRows" value={s.communeRates.length + 3} />
+
+          <h3 className="mt-6 font-medium">Cajas de despacho</h3>
+          <p className="mb-3 text-sm text-ink-soft">
+            Para cada pedido se elige la caja más chica en que caben los productos (según el peso y las medidas de cada uno en Productos) y se
+            cobra su talla. Blue Express cobra por el peso volumétrico (largo × ancho × alto ÷ {VOLUMETRIC_DIVISOR.toLocaleString("es-CL")}): XS hasta 0,5 kg,
+            S hasta 3 kg, M hasta 6 kg y L hasta 20 kg. Si Blue Express te cobra una caja en otra talla, cámbiala aquí. Una bolsa de café sola va como XS.
+            Para quitar una caja, deja el nombre vacío.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="text-left text-xs text-ink-mute uppercase">
+                  <th className="py-2">Caja</th><th className="py-2">Largo (cm)</th><th className="py-2">Ancho (cm)</th><th className="py-2">Alto (cm)</th><th className="py-2">Talla</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...s.boxes, null].map((b, i) => (
+                  <tr key={i} className="border-t border-line">
+                    <td className="py-2 pr-3"><input name={`bname_${i}`} defaultValue={b?.name ?? ""} placeholder={b ? "" : "Agregar caja"} aria-label="Nombre de la caja" className={`${field} h-9`} /></td>
+                    <td className="py-2 pr-3"><input name={`bl_${i}`} defaultValue={b?.lengthCm ?? ""} inputMode="decimal" aria-label="Largo" className={`${field} h-9 w-20`} /></td>
+                    <td className="py-2 pr-3"><input name={`bw_${i}`} defaultValue={b?.widthCm ?? ""} inputMode="decimal" aria-label="Ancho" className={`${field} h-9 w-20`} /></td>
+                    <td className="py-2 pr-3"><input name={`bh_${i}`} defaultValue={b?.heightCm ?? ""} inputMode="decimal" aria-label="Alto" className={`${field} h-9 w-20`} /></td>
+                    <td className="py-2 pr-3">
+                      <select name={`bsize_${i}`} defaultValue={b?.size ?? "s"} aria-label="Talla" className={`${field} h-9 w-20`}>
+                        {PARCEL_SIZES.map((z) => (
+                          <option key={z} value={z}>{PARCEL_LABEL[z]}</option>
+                        ))}
+                      </select>
+                      {b && (
+                        <span className="mt-1 block text-xs text-ink-mute">
+                          {((b.lengthCm * b.widthCm * b.heightCm) / VOLUMETRIC_DIVISOR).toLocaleString("es-CL", { maximumFractionDigits: 2 })} kg vol. · sugiere {PARCEL_LABEL[suggestedBoxSize(b)]}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <input type="hidden" name="boxRows" value={s.boxes.length + 1} />
+          {noDims.length > 0 && (
+            <div className="mt-4 rounded-xl bg-crema/10 p-3 text-sm" data-testid="sin-medidas">
+              <p>
+                <b>{noDims.length} productos sin medidas:</b> se usa un tamaño estimado (15 × 12 × 10 cm) y la caja puede salir mal. Mide cada uno en la caja en
+                que viene y anota peso, largo, ancho y alto en su ficha:
+              </p>
+              <p className="mt-1">
+                {noDims.map((p, i) => (
+                  <span key={p.id}>
+                    {i > 0 && " · "}
+                    <Link href={`/admin/productos/${p.id}`} className="underline">{p.name}</Link>
+                  </span>
+                ))}
+              </p>
+            </div>
+          )}
           <Field label="Despacho gratis desde (CLP)" hint="Déjalo vacío para no ofrecer despacho gratis." className="mt-5 max-w-xs">
             <input name="freeShippingFromClp" defaultValue={s.freeShippingFromClp ?? ""} inputMode="numeric" className={field} />
           </Field>

@@ -10,6 +10,9 @@ import { getOrder, orderLabel } from "@/lib/orders";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, PageHeader, Pill, StatusPill, btn, field } from "@/components/admin/ui";
 import { changeOrderStatus, saveTracking } from "../actions";
+import { getCatalog } from "@/lib/catalog";
+import { getSettings } from "@/lib/settings";
+import { PARCEL_LABEL, choosePackage, parcelItems } from "@/lib/shipping";
 
 export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/[id]">) {
   await connection();
@@ -23,7 +26,13 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
     .eq("entity_id", id)
     .order("created_at");
 
-  const items = order.order_items as { id: string; product_name: string; unit_price_clp: number; quantity: number; grind: Grind | null }[];
+  const items = order.order_items as { id: string; product_id: string; product_name: string; unit_price_clp: number; quantity: number; grind: Grind | null }[];
+  // Caja sugerida para embalar (la misma regla con que se cobró el despacho)
+  const [catalog, settings] = order.delivery === "despacho" ? await Promise.all([getCatalog(), getSettings()]) : [null, null];
+  const pack =
+    catalog && settings
+      ? choosePackage(parcelItems(items.map((i) => ({ productId: i.product_id, qty: i.quantity })), catalog.products, catalog.bundleItems), settings.boxes)
+      : null;
   const customer = order.customers as { name: string; email: string; phone: string } | null;
   const pickup = order.pickup_locations as { name: string; address: string } | null;
   const address = order.shipping_address as Record<string, string | null> | null;
@@ -73,6 +82,19 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
               </li>
             </ul>
             {order.mp_payment_id && <p className="mt-2 text-xs text-ink-mute">Pago Mercado Pago: {order.mp_payment_id}</p>}
+            {pack && (
+              <p className={`mt-3 rounded-xl p-3 text-sm ${pack.oversize ? "bg-danger/10 text-danger-deep" : "bg-paper-2"}`} data-testid="caja-sugerida">
+                📦 {pack.box ? (
+                  <>
+                    Embálalo en la <b>{pack.box.name}</b> ({pack.box.lengthCm} × {pack.box.widthCm} × {pack.box.heightCm} cm)
+                  </>
+                ) : (
+                  <>Va en sobre o bolsa</>
+                )}{" "}
+                · talla {PARCEL_LABEL[pack.size]}
+                {pack.oversize && " · No cabe en ninguna caja: revisa si va en dos paquetes."}
+              </p>
+            )}
           </Card>
 
           {gift && (

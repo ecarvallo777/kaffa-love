@@ -11,16 +11,19 @@ import { ShippingEstimate } from "@/components/shipping-estimate";
 import { WhatsAppHelp } from "@/components/whatsapp-help";
 import { parcelItems, parcelSize } from "@/lib/shipping";
 import type { ShippingRate } from "@/lib/settings";
+import type { ShippingBox } from "@/lib/shipping";
 
 export function CartView({
   catalog,
   freeShippingFromClp,
   rates,
+  boxes,
   contactPhone,
 }: {
   catalog: Catalog;
   freeShippingFromClp: number | null;
   rates: ShippingRate[];
+  boxes: ShippingBox[];
   contactPhone: string;
 }) {
   const { lines, notices } = useSyncedCart(catalog);
@@ -136,7 +139,7 @@ export function CartView({
         </dl>
         <ShippingEstimate
           rates={rates}
-          size={parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems))}
+          size={parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems), boxes)}
           freeFromClp={freeShippingFromClp}
           subtotalClp={subtotal}
           className="mt-3"

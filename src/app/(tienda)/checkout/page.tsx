@@ -38,6 +38,7 @@ async function Checkout() {
       pickups={pickups}
       rates={settings.shippingRates.filter((r) => r.enabled)}
       communeRates={settings.communeRates}
+      boxes={settings.boxes}
       freeShippingFromClp={settings.freeShippingFromClp}
       welcomePct={settings.welcomePct}
       profile={profile}

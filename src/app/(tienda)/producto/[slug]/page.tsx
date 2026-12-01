@@ -28,7 +28,7 @@ import { WhatsAppHelp } from "@/components/whatsapp-help";
 import { WelcomePrice } from "@/components/welcome-price";
 import { ReviewsSection, ReviewsSummary } from "@/components/product-reviews";
 import { getProductReviews } from "@/lib/reviews";
-import { parcelItems, parcelSize, type ParcelSize } from "@/lib/shipping";
+import { parcelItems, parcelSize, type ParcelItem } from "@/lib/shipping";
 export async function generateStaticParams() {
   const catalog = await getCatalog();
   return catalog.products.map((p) => ({ slug: p.slug }));
@@ -203,7 +203,7 @@ async function ProductView({ params }: Pick<PageProps<"/producto/[slug]">, "para
 
           <ul className="mt-8 divide-y divide-line border-y border-line text-sm">
             <Suspense fallback={<Perk icon="truck" title="Despacho a todo Chile" text="Con Blue Express." />}>
-              <ShippingPerkLoader size={parcelSize(parcelItems([{ productId: product.id, qty: 1 }], catalog.products, catalog.bundleItems))} />
+              <ShippingPerkLoader items={parcelItems([{ productId: product.id, qty: 1 }], catalog.products, catalog.bundleItems)} />
             </Suspense>
             <Perk icon="roast" title="Tostado por nosotros en Santiago" text="Despachamos en 24 a 48 horas hábiles." />
             <Perk icon="store" title="Retiro sin costo" text="Elige retiro en persona en el checkout." />
@@ -270,8 +270,9 @@ function StockLine({ available, low, maxQty }: { available: boolean; low: boolea
   );
 }
 
-async function ShippingPerkLoader({ size }: { size: ParcelSize }) {
+async function ShippingPerkLoader({ items }: { items: ParcelItem[] }) {
   const s = await getSettings();
+  const size = parcelSize(items, s.boxes);
   const free = s.freeShippingFromClp;
   return (
     <Perk
