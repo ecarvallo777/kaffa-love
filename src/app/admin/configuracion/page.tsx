@@ -119,8 +119,9 @@ export default async function SettingsPage() {
           {noDims.length > 0 && (
             <div className="mt-4 rounded-xl bg-crema/10 p-3 text-sm" data-testid="sin-medidas">
               <p>
-                <b>{noDims.length} productos sin medidas:</b> se usa un tamaño estimado (15 × 12 × 10 cm) y la caja puede salir mal. Mide cada uno en la caja en
-                que viene y anota peso, largo, ancho y alto en su ficha:
+                <b>{noDims.length === 1 ? "1 accesorio grande sin medidas" : `${noDims.length} accesorios grandes sin medidas`}:</b> son los que pueden llenar la
+                caja grande. Mídelos en su empaque (largo, ancho y alto) para que la tienda avise bien cuando un pedido no cabe. Lo chico (tazas, filtros,
+                café) no hace falta medirlo.
               </p>
               <p className="mt-1">
                 {noDims.map((p, i) => (

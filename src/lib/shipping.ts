@@ -36,8 +36,13 @@ export function suggestedBoxSize(b: Pick<ShippingBox, "lengthCm" | "widthCm" | "
 export type Dimensions = { weight_g?: number | null; length_cm?: number | null; width_cm?: number | null; height_cm?: number | null };
 type PackProduct = Dimensions & { id: string; type: ProductType };
 
-/** Le faltan medidas: la tienda usa un tamaño estimado y puede elegir mal la caja */
-export const missingDimensions = (p: Dimensions & { type: ProductType }) => p.type !== "promocion" && p.type !== "preparado" && !(p.length_cm && p.width_cm && p.height_cm);
+/**
+ * Accesorio grande sin medidas: son los que pueden llenar la caja grande, así que sin medidas el aviso
+ * de «no cabe» no es confiable. Lo chico (tazas, filtros, balanza, café) siempre cabe: basta el estimado.
+ */
+const LARGE_ACCESSORY = /tetera|chemex|mokka|moka|prensa|v60|cafetera|hervidor|molino/i;
+export const missingDimensions = (p: Dimensions & { type: ProductType; name: string }) =>
+  p.type === "accesorio" && LARGE_ACCESSORY.test(p.name) && !(p.length_cm && p.width_cm && p.height_cm);
 
 /** Valores por tipo cuando un producto no tiene peso o medidas */
 const DEFAULTS: Record<ProductType, { g: number; dims: [number, number, number] }> = {
