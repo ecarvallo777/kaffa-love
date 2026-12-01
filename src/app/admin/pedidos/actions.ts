@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import { getOrder, notifyStatusChange } from "@/lib/orders";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
+import { createLinkedOrder, type LinkedLine } from "@/lib/linked-orders";
 import type { ActionResult } from "@/components/admin/action-form";
 
 /** Cambios de estado permitidos para pedidos online */
@@ -78,4 +79,35 @@ export async function saveTracking(_prev: ActionResult, form: FormData): Promise
   await logEvent("estado_cambiado", "order", orderId, { tracking, por: staff.email });
   refresh();
   return { ok: "Número de seguimiento guardado." };
+}
+
+/** «Agregar productos (cobro aparte)»: pedido vinculado con su propio enlace de pago */
+export async function addLinkedOrderAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  let lines: LinkedLine[];
+  try {
+    lines = (JSON.parse(String(form.get("lines") ?? "[]")) as LinkedLine[]).map((l) => ({
+      productId: String(l.productId),
+      qty: Number(l.qty),
+      unitPriceClp: Number(l.unitPriceClp),
+      grind: (l.grind ?? null) as LinkedLine["grind"],
+    }));
+  } catch {
+    return { error: "No se pudieron leer los productos." };
+  }
+  const num = (k: string) => Number(String(form.get(k) ?? "0").replace(/[.$\s]/g, "") || 0);
+  try {
+    const r = await createLinkedOrder({
+      baseOrderId: String(form.get("orderId") ?? ""),
+      lines: lines.filter((l) => l.productId),
+      shippingClp: num("shipping"),
+      hours: num("hours"),
+      note: String(form.get("note") ?? ""),
+      by: staff.email,
+    });
+    refresh();
+    return { ok: `Listo: pedido #${String(r.number).padStart(5, "0")} por $${r.total.toLocaleString("es-CL")}. El mensaje con el enlace de pago te espera en Admin → Mensajes.` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

@@ -13,6 +13,8 @@ import { changeOrderStatus, saveTracking } from "../actions";
 import { getCatalog } from "@/lib/catalog";
 import { getSettings } from "@/lib/settings";
 import { PARCEL_LABEL, choosePackage, parcelItems } from "@/lib/shipping";
+import { baseOrderOf, linkedOrders } from "@/lib/linked-orders";
+import { LinkedOrderForm } from "../linked-order-form";
 
 export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/[id]">) {
   await connection();
@@ -47,6 +49,17 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
     }
     if (["despachado", "listo_retiro"].includes(order.status)) actions.push({ status: "entregado", label: order.delivery === "retiro" ? "Marcar retirado (avisa al cliente)" : "Marcar entregado (avisa al cliente)", primary: true });
   }
+  // Cobros aparte: pedidos vinculados que salen de este, y el pedido del que este es complemento
+  const canAddProducts = isOnline && ["pagado", "en_preparacion", "listo_retiro"].includes(order.status);
+  const [linked, baseOrder, { data: products }] = isOnline
+    ? await Promise.all([
+        linkedOrders(order.id),
+        baseOrderOf(order.id),
+        canAddProducts
+          ? createAdminClient().from("products").select("id, name, type, price_clp, track_stock, stock").eq("active", true).in("type", ["cafe", "accesorio", "promocion"]).order("name")
+          : Promise.resolve({ data: null }),
+      ])
+    : [[], null, { data: null }];
   const canCancel = isOnline && ["pendiente_pago", "pagado", "en_preparacion", "listo_retiro"].includes(order.status);
   const canShip = isOnline && order.delivery === "despacho" && ["pagado", "en_preparacion"].includes(order.status);
 
@@ -96,6 +109,49 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
               </p>
             )}
           </Card>
+
+          {baseOrder && (
+            <p className="rounded-xl bg-paper-2 p-3 text-sm" data-testid="complemento-de">
+              Cobro aparte que complementa el{" "}
+              <Link href={`/admin/pedidos/${baseOrder.id}`} className="font-medium underline">
+                pedido {orderLabel(baseOrder.number)}
+              </Link>
+              : despáchalo o entrégalo junto con ese pedido.
+            </p>
+          )}
+
+          {(linked.length > 0 || canAddProducts) && (
+            <Card title="Agregar productos (cobro aparte)">
+              {linked.length > 0 && (
+                <ul className="mb-4 space-y-1 text-sm">
+                  {linked.map((l) => (
+                    <li key={l.id} className="flex flex-wrap items-center gap-2">
+                      <Link href={`/admin/pedidos/${l.id}`} className="font-medium hover:underline">
+                        Pedido {orderLabel(l.number)}
+                      </Link>
+                      <span className="tabular-nums text-ink-soft">{clp(l.total_clp)}</span>
+                      <StatusPill status={l.status} />
+                      {l.status === "pendiente_pago" && l.reserved_until && <span className="text-xs text-ink-mute">vence {fmtDateTime(l.reserved_until)}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canAddProducts && (
+                <details>
+                  <summary className="cursor-pointer text-sm text-ink-soft">
+                    Cobrar productos que el cliente quiere sumar (con un enlace de pago nuevo y precio a elección)
+                  </summary>
+                  <div className="mt-3">
+                    <LinkedOrderForm
+                      orderId={order.id}
+                      pickup={order.delivery === "retiro"}
+                      products={(products ?? []).map((p) => ({ id: p.id, name: p.name, type: p.type, priceClp: p.price_clp, stock: p.track_stock ? p.stock : null }))}
+                    />
+                  </div>
+                </details>
+              )}
+            </Card>
+          )}
 
           {gift && (
             <Card title="🎁 Es para regalo">
