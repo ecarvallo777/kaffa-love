@@ -166,7 +166,7 @@ export function CheckoutForm({
   const regionRate = rates.find((r) => r.region === draft.region);
   const rate = regionRate ? rateFor(regionRate, draft.commune, communeRates) : undefined;
   const freeShipping = !isStaff && freeShippingFromClp !== null && subtotal >= freeShippingFromClp;
-  // Mismo cálculo que el servidor: peso real o volumétrico del paquete (XS para 1 bolsa de café)
+  // Mismo cálculo que el servidor: la talla de la caja en que caben los productos
   const size = parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems), boxes);
   const ratePriceClp = rate ? ratePrice(rate, size) : null;
   const shipping = draft.delivery === "despacho" ? (ratePriceClp !== null ? (freeShipping ? 0 : ratePriceClp) : null) : 0;

@@ -15,7 +15,7 @@ export type ShippingRate = {
   region: string;
   /** Tarifa paquete S (hasta 3 kg): la general */
   priceClp: number;
-  /** Tarifa paquete XS (hasta 0,5 kg): pedidos de solo café con 1 bolsa. null = se usa la S */
+  /** Tarifa paquete XS (hasta 0,5 kg): solo si alguna caja es talla XS. null = se usa la S */
   priceXsClp?: number | null;
   /** Tarifas M (hasta 6 kg) y L (hasta 20 kg), por peso real o volumétrico (ver src/lib/shipping.ts) */
   priceMClp?: number | null;

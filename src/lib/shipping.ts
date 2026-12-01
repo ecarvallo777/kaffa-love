@@ -8,11 +8,10 @@ import type { ProductType } from "@/lib/catalog-types";
  * Como la tienda despacha en pocas cajas (Admin → Configuración → Cajas), lo que se cobra es la talla
  * de la caja: se elige la más chica en que caben los productos (cada uno con sus medidas de la ficha,
  * o un tamaño por tipo si no las tiene) y se usa la talla configurada para esa caja.
- * Excepción: 1 bolsa de café sola va como XS (en sobre).
+ * También 1 bolsa de café sola: aun en sobre, su grosor la deja en S (decisión del 01-12-2026).
  * Se usa igual en el navegador (carrito, checkout) y en el servidor (precio final).
  */
 
-export const XS_MAX_BAGS = 1;
 export const VOLUMETRIC_DIVISOR = 4000;
 /** Parte de la caja que se puede llenar con productos (el resto es relleno y holgura) */
 const FILL = 0.85;
@@ -101,9 +100,6 @@ export type Package = { size: ParcelSize; box: ShippingBox | null; /** No cupo e
  * el peso real la supere. Sin cajas configuradas se usa el peso de los productos (mínimo S).
  */
 export function choosePackage(items: ParcelItem[], boxes: ShippingBox[]): Package {
-  const onlyCoffee = items.length > 0 && items.every((i) => i.type === "cafe");
-  const units = items.reduce((s, i) => s + i.qty, 0);
-  if (onlyCoffee && units <= XS_MAX_BAGS) return { size: "xs", box: null, oversize: false };
   const realKg = items.reduce((s, i) => s + i.g * i.qty, 0) / 1000 + 0.2;
   const bySize = (s: ParcelSize) => PARCEL_SIZES.find((x) => PARCEL_SIZES.indexOf(x) >= PARCEL_SIZES.indexOf(s) && realKg <= SIZE_MAX_KG[x]) ?? "l";
   const candidates = [...boxes].sort((a, b) => a.lengthCm * a.widthCm * a.heightCm - b.lengthCm * b.widthCm * b.heightCm);

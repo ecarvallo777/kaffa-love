@@ -25,7 +25,7 @@ export default async function SettingsPage() {
           <p className="mb-4 text-sm text-ink-soft">
             Tarifas de Blue Express con entrega a domicilio desde Santiago (IVA incluido). El tamaño se calcula con el peso y las medidas de
             cada producto (Admin → Productos), como Blue Express: el mayor entre el peso real y el volumétrico (largo × ancho × alto / 4.000).{" "}
-            <strong>XS</strong> hasta 0,5 kg (1 bolsa de café), <strong>S</strong> hasta 3 kg, <strong>M</strong> hasta 6 kg y <strong>L</strong> hasta 20 kg.
+            <strong>XS</strong> hasta 0,5 kg, <strong>S</strong> hasta 3 kg, <strong>M</strong> hasta 6 kg y <strong>L</strong> hasta 20 kg.
             Si dejas una talla vacía, se cobra la más cercana.
           </p>
           <div className="overflow-x-auto">
@@ -81,7 +81,7 @@ export default async function SettingsPage() {
           <p className="mb-3 text-sm text-ink-soft">
             Para cada pedido se elige la caja más chica en que caben los productos (según el peso y las medidas de cada uno en Productos) y se
             cobra su talla. Blue Express cobra por el peso volumétrico (largo × ancho × alto ÷ {VOLUMETRIC_DIVISOR.toLocaleString("es-CL")}): XS hasta 0,5 kg,
-            S hasta 3 kg, M hasta 6 kg y L hasta 20 kg. Si Blue Express te cobra una caja en otra talla, cámbiala aquí. Una bolsa de café sola va como XS.
+            S hasta 3 kg, M hasta 6 kg y L hasta 20 kg. Si Blue Express te cobra una caja en otra talla, cámbiala aquí. Una bolsa de café sola también va en caja.
             Para quitar una caja, deja el nombre vacío.
           </p>
           <div className="overflow-x-auto">
