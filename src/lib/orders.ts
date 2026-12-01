@@ -5,7 +5,7 @@ import { logEvent } from "@/lib/events";
 import { closeHoldForOrder, handHoldToOrder } from "@/lib/cart-holds";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
 import { getSettings, shippingQuote } from "@/lib/settings";
-import { parcelSize } from "@/lib/shipping";
+import { parcelItems, parcelSize } from "@/lib/shipping";
 import { normalizeSource } from "@/lib/source";
 import { isWelcomeSource, welcomeUnitPrice } from "@/lib/welcome";
 import { REGIONES } from "@/lib/chile";
@@ -30,6 +30,9 @@ export type PricedLine = {
   unitPriceClp: number;
   totalClp: number;
 };
+
+/** Datos de un producto para calcular el tamaño del paquete */
+type PackProductRow = Pick<Product, "id" | "type" | "weight_g" | "length_cm" | "width_cm" | "height_cm">;
 
 export const orderLabel = (n: number) => `#${String(n).padStart(5, "0")}`;
 
@@ -85,14 +88,14 @@ export async function priceLines(lines: LineInput[], channel: "online" | "feria"
   const { data: products, error } = await db
     .from("products")
     .select(
-      "id, name, slug, type, category_id, description, origin, process, variety, tasting_notes, price_clp, track_stock, stock, low_stock_threshold, image_urls, active, visible_online",
+      "id, name, slug, type, category_id, description, origin, process, variety, tasting_notes, price_clp, track_stock, stock, low_stock_threshold, image_urls, active, visible_online, weight_g, length_cm, width_cm, height_cm",
     )
     .in("id", ids);
   if (error) throw new Error(error.message);
 
   const { data: bundleItems } = await db
     .from("bundle_items")
-    .select("bundle_id, product_id, quantity, products:product_id (name, stock, track_stock, type)")
+    .select("bundle_id, product_id, quantity, products:product_id (name, stock, track_stock, type, weight_g, length_cm, width_cm, height_cm)")
     .in("bundle_id", ids);
 
   const priced: PricedLine[] = [];
@@ -159,7 +162,7 @@ export async function priceLines(lines: LineInput[], channel: "online" | "feria"
   }
 
   const subtotal = priced.reduce((s, l) => s + l.totalClp, 0);
-  return { lines: priced, subtotal, problems };
+  return { lines: priced, subtotal, problems, bundleItems: bundleItems ?? [] };
 }
 
 /** Reserva el stock de un pedido; si falta, borra el pedido y explica qué faltó */
@@ -295,7 +298,15 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
   let shippingService: string | null = null;
   let pickupLocationId: string | null = null;
   if (input.delivery === "despacho") {
-    const size = parcelSize(priced.lines.map((l) => ({ type: l.product.type, qty: l.qty })));
+    // Tamaño del paquete por peso real o volumétrico (las promociones se abren en sus productos)
+    const comps = (priced.bundleItems ?? []).map((b) => ({ id: b.product_id, ...(b.products as unknown as Omit<PackProductRow, "id">) }));
+    const size = parcelSize(
+      parcelItems(
+        priced.lines.map((l) => ({ productId: l.product.id, qty: l.qty })),
+        [...priced.lines.map((l) => l.product as PackProductRow), ...comps],
+        (priced.bundleItems ?? []).map((b) => ({ bundle_id: b.bundle_id, product_id: b.product_id, quantity: b.quantity })),
+      ),
+    );
     const settings = await getSettings();
     // El precio equipo no tiene despacho gratis
     const quote = shippingQuote(isStaff ? { ...settings, freeShippingFromClp: null } : settings, input.address!.region, input.address!.commune, priced.subtotal, size);

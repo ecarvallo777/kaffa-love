@@ -16,10 +16,17 @@ export async function saveStoreSettings(_prev: ActionResult, form: FormData): Pr
     const i = REGIONES.indexOf(region);
     const price = Number(String(form.get(`price_${i}`) ?? "").replace(/[.$\s]/g, ""));
     if (!Number.isInteger(price) || price < 0) return { error: `Revisa la tarifa de ${region}.` };
-    const xsRaw = String(form.get(`xs_${i}`) ?? "").replace(/[.$\s]/g, "");
-    const xs = xsRaw ? Number(xsRaw) : null;
-    if (xs !== null && (!Number.isInteger(xs) || xs <= 0)) return { error: `Revisa la tarifa XS de ${region}.` };
-    rates.push({ region, priceClp: price, priceXsClp: xs, days: String(form.get(`days_${i}`) ?? "").trim() || "Por confirmar", enabled: form.get(`enabled_${i}`) === "on" });
+    const size = (k: string) => {
+      const raw = String(form.get(`${k}_${i}`) ?? "").replace(/[.$\s]/g, "");
+      return raw ? Number(raw) : null;
+    };
+    const xs = size("xs");
+    const m = size("m");
+    const l = size("l");
+    for (const [label, v] of [["XS", xs], ["M", m], ["L", l]] as const) {
+      if (v !== null && (!Number.isInteger(v) || v <= 0)) return { error: `Revisa la tarifa ${label} de ${region}.` };
+    }
+    rates.push({ region, priceClp: price, priceXsClp: xs, priceMClp: m, priceLClp: l, days: String(form.get(`days_${i}`) ?? "").trim() || "Por confirmar", enabled: form.get(`enabled_${i}`) === "on" });
   }
   const communeRates: Settings["communeRates"] = [];
   const num = (k: string) => {
@@ -32,8 +39,12 @@ export async function saveStoreSettings(_prev: ActionResult, form: FormData): Pr
     const priceClp = num(`cs_${i}`);
     const priceXsClp = num(`cxs_${i}`);
     if (priceClp === null || !Number.isInteger(priceClp) || priceClp <= 0) return { error: `Falta la tarifa S de ${commune}.` };
-    if (priceXsClp !== null && (!Number.isInteger(priceXsClp) || priceXsClp <= 0)) return { error: `Revisa la tarifa XS de ${commune}.` };
-    communeRates.push({ commune, priceXsClp, priceClp });
+    const priceMClp = num(`cm_${i}`);
+    const priceLClp = num(`cl_${i}`);
+    for (const [label, v] of [["XS", priceXsClp], ["M", priceMClp], ["L", priceLClp]] as const) {
+      if (v !== null && (!Number.isInteger(v) || v <= 0)) return { error: `Revisa la tarifa ${label} de ${commune}.` };
+    }
+    communeRates.push({ commune, priceXsClp, priceClp, priceMClp, priceLClp });
   }
   const freeRaw = String(form.get("freeShippingFromClp") ?? "").replace(/[.$\s]/g, "");
   const free = freeRaw ? Number(freeRaw) : null;

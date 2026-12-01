@@ -17,6 +17,9 @@ export type ShippingRate = {
   priceClp: number;
   /** Tarifa paquete XS (hasta 0,5 kg): pedidos de solo café con 1 bolsa. null = se usa la S */
   priceXsClp?: number | null;
+  /** Tarifas M (hasta 6 kg) y L (hasta 20 kg), por peso real o volumétrico (ver src/lib/shipping.ts) */
+  priceMClp?: number | null;
+  priceLClp?: number | null;
   days: string;
   enabled: boolean;
 };
@@ -64,21 +67,37 @@ const EXTREME_REGIONS = new Set<string>([
   "Magallanes y de la Antártica Chilena",
 ]);
 
+/** Tarifario pyme de Blue Express por zona, entrega a domicilio desde Santiago (IVA incluido) */
+const BX_TARIFF = {
+  santiago: { xs: 3100, s: 4200, m: 4800, l: 5400 },
+  centro: { xs: 4300, s: 5600, m: 7300, l: 9200 },
+  extremo: { xs: 5200, s: 9500, m: 14500, l: 17000 },
+};
+const zoneOf = (region: string) => (region === "Metropolitana de Santiago" ? "santiago" : EXTREME_REGIONS.has(region) ? "extremo" : "centro");
+
 export const DEFAULT_SETTINGS: Settings = {
   // Valores de partida: el administrador debe confirmarlos antes de vender
   // Tarifario pyme de Blue Express, entrega a domicilio desde Santiago (IVA incluido)
   shippingRates: REGIONES.map((region) => {
-    const zone = region === "Metropolitana de Santiago" ? "santiago" : EXTREME_REGIONS.has(region) ? "extremo" : "centro";
+    const zone = zoneOf(region);
     return {
       region,
-      priceXsClp: { santiago: 3100, centro: 4300, extremo: 5200 }[zone],
-      priceClp: { santiago: 4200, centro: 5600, extremo: 9500 }[zone],
+      priceXsClp: BX_TARIFF[zone].xs,
+      priceClp: BX_TARIFF[zone].s,
+      priceMClp: BX_TARIFF[zone].m,
+      priceLClp: BX_TARIFF[zone].l,
       days: zone === "santiago" ? "1 a 3 días hábiles" : "2 a 5 días hábiles",
       enabled: true,
     };
   }),
   // Provincia de Palena: zona Extremo en el mapa del tarifario (Chiloé y el resto de Los Lagos son Centro)
-  communeRates: ["Chaitén", "Futaleufú", "Hualaihué", "Palena"].map((commune) => ({ commune, priceXsClp: 5200, priceClp: 9500 })),
+  communeRates: ["Chaitén", "Futaleufú", "Hualaihué", "Palena"].map((commune) => ({
+    commune,
+    priceXsClp: BX_TARIFF.extremo.xs,
+    priceClp: BX_TARIFF.extremo.s,
+    priceMClp: BX_TARIFF.extremo.m,
+    priceLClp: BX_TARIFF.extremo.l,
+  })),
   freeShippingFromClp: null,
   contactEmail: "",
   contactPhone: "",
@@ -106,7 +125,19 @@ export async function getSettings(): Promise<Settings> {
   const text = await downloadText(BUCKET, FILE);
   if (text === null) return DEFAULT_SETTINGS;
   const saved = JSON.parse(text) as Partial<Settings>;
-  return { ...DEFAULT_SETTINGS, ...saved };
+  const merged = { ...DEFAULT_SETTINGS, ...saved };
+  // Configuraciones guardadas antes de las tallas M y L: se completan con el tarifario de su zona
+  merged.shippingRates = merged.shippingRates.map((r) => ({
+    ...r,
+    priceMClp: r.priceMClp ?? BX_TARIFF[zoneOf(r.region)].m,
+    priceLClp: r.priceLClp ?? BX_TARIFF[zoneOf(r.region)].l,
+  }));
+  merged.communeRates = merged.communeRates.map((c) => {
+    // Sin talla M guardada: se deduce la zona por su tarifa S
+    const zone = (Object.keys(BX_TARIFF) as (keyof typeof BX_TARIFF)[]).find((z) => BX_TARIFF[z].s === c.priceClp);
+    return { ...c, priceMClp: c.priceMClp ?? (zone ? BX_TARIFF[zone].m : null), priceLClp: c.priceLClp ?? (zone ? BX_TARIFF[zone].l : null) };
+  });
+  return merged;
 }
 
 export async function saveSettings(settings: Settings) {

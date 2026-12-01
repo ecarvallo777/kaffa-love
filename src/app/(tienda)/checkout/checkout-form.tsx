@@ -15,7 +15,7 @@ import { useSyncedCart } from "@/components/use-synced-cart";
 import { placeOrder } from "./actions";
 import { currentSource, track } from "@/lib/track";
 import { metaEvent } from "@/lib/meta-events";
-import { parcelSize, rateFor, ratePrice, type CommuneRate } from "@/lib/shipping";
+import { parcelItems, parcelSize, rateFor, ratePrice, type CommuneRate } from "@/lib/shipping";
 import { isWelcomeSource, welcomeDiscount, welcomeLabel } from "@/lib/welcome";
 import { readEstimateRegion } from "@/components/shipping-estimate";
 import { christmasCutoff, fmtCutoff } from "@/lib/navidad";
@@ -164,8 +164,8 @@ export function CheckoutForm({
   const regionRate = rates.find((r) => r.region === draft.region);
   const rate = regionRate ? rateFor(regionRate, draft.commune, communeRates) : undefined;
   const freeShipping = !isStaff && freeShippingFromClp !== null && subtotal >= freeShippingFromClp;
-  // Mismo cálculo que el servidor: XS para 1 bolsa de café, S para el resto
-  const size = parcelSize(lines.map((l) => ({ type: catalog.products.find((p) => p.id === l.productId)?.type ?? "accesorio", qty: l.qty })));
+  // Mismo cálculo que el servidor: peso real o volumétrico del paquete (XS para 1 bolsa de café)
+  const size = parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems));
   const ratePriceClp = rate ? ratePrice(rate, size) : null;
   const shipping = draft.delivery === "despacho" ? (ratePriceClp !== null ? (freeShipping ? 0 : ratePriceClp) : null) : 0;
   const total = subtotal + (shipping ?? 0);

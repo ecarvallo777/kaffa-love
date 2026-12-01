@@ -9,7 +9,7 @@ import { ProductArt } from "@/components/product-art";
 import { useSyncedCart } from "@/components/use-synced-cart";
 import { ShippingEstimate } from "@/components/shipping-estimate";
 import { WhatsAppHelp } from "@/components/whatsapp-help";
-import { parcelSize } from "@/lib/shipping";
+import { parcelItems, parcelSize } from "@/lib/shipping";
 import type { ShippingRate } from "@/lib/settings";
 
 export function CartView({
@@ -136,7 +136,7 @@ export function CartView({
         </dl>
         <ShippingEstimate
           rates={rates}
-          size={parcelSize(lines.map((l) => ({ type: catalog.products.find((p) => p.id === l.productId)?.type ?? "accesorio", qty: l.qty })))}
+          size={parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems))}
           freeFromClp={freeShippingFromClp}
           subtotalClp={subtotal}
           className="mt-3"

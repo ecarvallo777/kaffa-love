@@ -33,6 +33,11 @@ export type Product = {
   stock: number;
   low_stock_threshold: number;
   image_urls: string[];
+  /** Peso con su caja y medidas de la caja (para calcular el tamaño del paquete) */
+  weight_g?: number | null;
+  length_cm?: number | null;
+  width_cm?: number | null;
+  height_cm?: number | null;
 };
 
 export type BundleItem = {

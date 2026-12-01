@@ -19,14 +19,16 @@ export default async function SettingsPage() {
       <ActionForm action={saveStoreSettings} className="space-y-6">
         <Card title="Tarifas de despacho">
           <p className="mb-4 text-sm text-ink-soft">
-            Tarifas de Blue Express con entrega a domicilio desde Santiago (IVA incluido). <strong>XS</strong> (hasta 0,5 kg) se cobra en
-            pedidos de solo café con 1 bolsa (250 g); <strong>S</strong> (hasta 3 kg) en todo lo demás. Si dejas XS vacía, se cobra S.
+            Tarifas de Blue Express con entrega a domicilio desde Santiago (IVA incluido). El tamaño se calcula con el peso y las medidas de
+            cada producto (Admin → Productos), como Blue Express: el mayor entre el peso real y el volumétrico (largo × ancho × alto / 4.000).{" "}
+            <strong>XS</strong> hasta 0,5 kg (1 bolsa de café), <strong>S</strong> hasta 3 kg, <strong>M</strong> hasta 6 kg y <strong>L</strong> hasta 20 kg.
+            Si dejas una talla vacía, se cobra la más cercana.
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full min-w-[780px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-ink-mute uppercase">
-                  <th className="py-2">Región</th><th className="py-2">XS (1 café)</th><th className="py-2">S (resto)</th><th className="py-2">Plazo</th><th className="py-2 text-center">Activa</th>
+                  <th className="py-2">Región</th><th className="py-2">XS</th><th className="py-2">S</th><th className="py-2">M</th><th className="py-2">L</th><th className="py-2">Plazo</th><th className="py-2 text-center">Activa</th>
                 </tr>
               </thead>
               <tbody>
@@ -35,6 +37,8 @@ export default async function SettingsPage() {
                     <td className="py-2 pr-3">{r.region}</td>
                     <td className="py-2 pr-3"><input name={`xs_${i}`} defaultValue={r.priceXsClp ?? ""} inputMode="numeric" aria-label={`Tarifa XS ${r.region}`} className={`${field} h-9 w-28`} /></td>
                     <td className="py-2 pr-3"><input name={`price_${i}`} aria-label={`Tarifa S ${r.region}`} defaultValue={r.priceClp} inputMode="numeric" className={`${field} h-9 w-28`} /></td>
+                    <td className="py-2 pr-3"><input name={`m_${i}`} aria-label={`Tarifa M ${r.region}`} defaultValue={r.priceMClp ?? ""} inputMode="numeric" className={`${field} h-9 w-28`} /></td>
+                    <td className="py-2 pr-3"><input name={`l_${i}`} aria-label={`Tarifa L ${r.region}`} defaultValue={r.priceLClp ?? ""} inputMode="numeric" className={`${field} h-9 w-28`} /></td>
                     <td className="py-2 pr-3"><input name={`days_${i}`} defaultValue={r.days} className={`${field} h-9`} /></td>
                     <td className="py-2 text-center"><input type="checkbox" name={`enabled_${i}`} defaultChecked={r.enabled} className="size-4 accent-accent" /></td>
                   </tr>
@@ -48,10 +52,10 @@ export default async function SettingsPage() {
             Región Metropolitana). Reemplazan la tarifa de su región. Para quitar una, deja el nombre vacío.
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-sm">
+            <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-ink-mute uppercase">
-                  <th className="py-2">Comuna</th><th className="py-2">XS (1 café)</th><th className="py-2">S (resto)</th>
+                  <th className="py-2">Comuna</th><th className="py-2">XS</th><th className="py-2">S</th><th className="py-2">M</th><th className="py-2">L</th>
                 </tr>
               </thead>
               <tbody>
@@ -60,6 +64,8 @@ export default async function SettingsPage() {
                     <td className="py-2 pr-3"><input name={`cname_${i}`} defaultValue={c?.commune ?? ""} placeholder={c ? "" : "Agregar comuna"} aria-label="Comuna" className={`${field} h-9`} /></td>
                     <td className="py-2 pr-3"><input name={`cxs_${i}`} defaultValue={c?.priceXsClp ?? ""} inputMode="numeric" aria-label="Tarifa XS de la comuna" className={`${field} h-9 w-28`} /></td>
                     <td className="py-2 pr-3"><input name={`cs_${i}`} defaultValue={c?.priceClp ?? ""} inputMode="numeric" aria-label="Tarifa S de la comuna" className={`${field} h-9 w-28`} /></td>
+                    <td className="py-2 pr-3"><input name={`cm_${i}`} defaultValue={c?.priceMClp ?? ""} inputMode="numeric" aria-label="Tarifa M de la comuna" className={`${field} h-9 w-28`} /></td>
+                    <td className="py-2 pr-3"><input name={`cl_${i}`} defaultValue={c?.priceLClp ?? ""} inputMode="numeric" aria-label="Tarifa L de la comuna" className={`${field} h-9 w-28`} /></td>
                   </tr>
                 ))}
               </tbody>
