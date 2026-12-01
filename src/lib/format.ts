@@ -67,6 +67,8 @@ export const EVENT_LABELS: Record<string, string> = {
   pago_iniciado: "Cliente fue a pagar",
   pago_confirmado: "Pago confirmado",
   pago_rechazado: "Pago rechazado",
+  aviso_tienda: "Aviso de pedido enviado a la tienda",
+  aviso_tienda_fallido: "No se pudo enviar el aviso a la tienda",
   pago_tardio: "Pago llegó después de vencer la reserva",
   pago_duplicado: "Posible pago duplicado",
   pago_monto_distinto: "Monto pagado distinto al pedido",

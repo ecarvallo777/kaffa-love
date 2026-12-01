@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { expirePendingOrders } from "@/lib/orders";
+import { maintainCartHolds } from "@/lib/cart-holds";
 import { reconcilePendingPayments } from "@/lib/payments";
 import { runAbandonedCartEmails, runRepurchaseEmails, runReviewEmails } from "@/lib/automations";
 import { syncDriveInvoices } from "@/lib/purchases";
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
   }
   const confirmed = await reconcilePendingPayments();
   const expired = await expirePendingOrders();
+  // Reservas de los carritos armados desde el admin (vencidas o de pedidos que no se pagaron)
+  const holds = await maintainCartHolds().catch((e) => (console.error("[cron] reservas de carritos:", e), null));
   // Los correos no deben impedir que la tarea responda: un error se informa y sigue
   const abandonEmails = await runAbandonedCartEmails().catch((e) => (console.error("[cron] abandono:", e), 0));
   const repurchaseEmails = await runRepurchaseEmails().catch((e) => (console.error("[cron] recompra:", e), 0));
@@ -49,5 +52,5 @@ export async function GET(request: NextRequest) {
   const invoices = marketing ? null : await syncDriveInvoices(1).catch((e) => (console.error("[cron] facturas:", e), null));
   // Estudio de precio (Admin → Precios): uno por pasada, solo si esta pasada no usó ya a Claude
   const prices = marketing || (invoices && invoices.read > 0) ? null : await studyNextPendingPrice().catch((e) => (console.error("[cron] precios:", e), null));
-  return NextResponse.json({ ok: true, confirmed, expired, abandonEmails, repurchaseEmails, reviewEmails, fairExpenses, expenses, instagram, ads, purged, marketing, invoices, prices });
+  return NextResponse.json({ ok: true, confirmed, expired, holds, abandonEmails, repurchaseEmails, reviewEmails, fairExpenses, expenses, instagram, ads, purged, marketing, invoices, prices });
 }

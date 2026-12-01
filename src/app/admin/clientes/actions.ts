@@ -5,8 +5,9 @@ import { refresh } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
-import { sendCartEmail, setCustomerCart, type CartItemInput } from "@/lib/customer-cart-link";
+import { getCustomerCart, sendCartEmail, setCustomerCart, type CartItemInput } from "@/lib/customer-cart-link";
 import { deleteCustomerData } from "@/lib/privacy-requests";
+import { getCartHold, holdCart, releaseCartHold } from "@/lib/cart-holds";
 import type { ActionResult } from "@/components/admin/action-form";
 
 const GRINDS = ["grano", "fina", "media", "gruesa"];
@@ -44,6 +45,12 @@ export async function saveCustomerCartAction(_prev: ActionResult, form: FormData
   try {
     const lines = await setCustomerCart(customerId, items);
     await logEvent("carrito_preparado", "customer", customerId, { lineas: lines.length, unidades: lines.reduce((s, l) => s + l.qty, 0), por: staff.email });
+    // Si el carrito ya estaba enviado (stock reservado), la reserva se ajusta al carrito nuevo
+    const hold = await getCartHold(customerId);
+    if (hold?.state === "activa") {
+      if (lines.length) await holdCart(customerId, lines, new Date(hold.until), staff.email);
+      else await releaseCartHold(customerId, "el carrito se vació");
+    }
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -54,12 +61,21 @@ export async function saveCustomerCartAction(_prev: ActionResult, form: FormData
 export async function sendCartAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   const staff = await requireStaff(["admin"]);
   const customerId = String(form.get("customerId") ?? "");
+  // Los productos ya se le entregaron: su stock queda reservado mientras el enlace esté vigente (7 días)
+  let held: Awaited<ReturnType<typeof holdCart>>;
+  try {
+    held = await holdCart(customerId, await getCustomerCart(customerId), new Date(Date.now() + 7 * 86400_000), staff.email);
+  } catch (e) {
+    return { error: `No se envió el correo: ${(e as Error).message}` };
+  }
   try {
     const r = await sendCartEmail(customerId, String(form.get("note") ?? "").slice(0, 1000));
     await logEvent("carrito_enviado", "customer", customerId, { lineas: r.lines, subtotal: r.total, por: staff.email });
     refresh();
-    return { ok: `Correo enviado a ${r.email}. Con el botón entra directo a pagar (vale 7 días).` };
+    const stock = held.length ? ` Stock reservado por 7 días: ${held.map((n) => `${n.qty}× ${n.name}`).join(", ")}.` : "";
+    return { ok: `Correo enviado a ${r.email}. Con el botón entra directo a pagar (vale 7 días).${stock}` };
   } catch (e) {
+    await releaseCartHold(customerId, "no se pudo enviar el correo del carrito").catch(() => {});
     return { error: (e as Error).message };
   }
 }
@@ -75,4 +91,13 @@ export async function deleteCustomerDataAction(_prev: ActionResult, form: FormDa
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+/** Devuelve a la tienda el stock reservado para el carrito del cliente */
+export async function releaseCartHoldAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const customerId = String(form.get("customerId") ?? "");
+  const h = await releaseCartHold(customerId, `liberada a mano por ${staff.email}`);
+  refresh();
+  return h ? { ok: "Stock devuelto a la tienda." } : { error: "No había stock reservado." };
 }

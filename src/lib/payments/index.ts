@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { mercadoPagoConfigured, simulatedPaymentsEnabled, siteUrl } from "@/lib/env";
 import { logEvent } from "@/lib/events";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
-import { confirmOrderPaid, getOrder, preferenceItems } from "@/lib/orders";
+import { expireOrderNow, confirmOrderPaid, getOrder, preferenceItems } from "@/lib/orders";
 import { createPreference, getPayment, searchPaymentsByOrder } from "@/lib/payments/mercadopago";
 
 export type StartPaymentResult = { ok: true; url: string } | { ok: false; error: string };
@@ -109,8 +109,10 @@ export async function syncMercadoPagoPayment(paymentId: string, expectedOrderId?
       break;
     case "rejected":
     case "cancelled":
-      // El cliente puede reintentar mientras dure la reserva; al vencer, el cron libera el stock
       await logEventOnce("pago_rechazado", orderId, id, { payment_id: id, detalle: payment.status_detail });
+      // Rechazo de la tarjeta: puede reintentar mientras dure la reserva (al vencer, el cron libera el stock).
+      // Si el propio cliente canceló el pago, no volverá a este pedido: el stock se devuelve ya.
+      if (payment.status === "cancelled" || payment.status_detail === "by_payer") await expireOrderNow(orderId);
       break;
     case "refunded":
     case "charged_back":

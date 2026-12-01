@@ -3,12 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerCart } from "@/lib/customer-cart-link";
+import { getCartHold } from "@/lib/cart-holds";
 import { clp } from "@/lib/catalog-utils";
 import { fmtDate, fmtDateTime, ORDER_STATUS } from "@/lib/format";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Field, PageHeader, Pill, StatusPill, Table, btn, field, textarea } from "@/components/admin/ui";
 import { CartEditor } from "../cart-editor";
-import { deleteCustomerDataAction, sendCartAction } from "../actions";
+import { deleteCustomerDataAction, releaseCartHoldAction, sendCartAction } from "../actions";
 
 export const metadata = { title: "Cliente" };
 
@@ -18,6 +19,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = createAdminClient();
+  const hold = await getCartHold(id);
   const [{ data: c }, { data: addresses }, { data: orders }, { data: products }, cart, { data: events }] = await Promise.all([
     db.from("customers").select("*").eq("id", id).maybeSingle(),
     db.from("addresses").select("street, number, apartment, commune, region").eq("customer_id", id),
@@ -70,6 +72,25 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
               </ActionForm>
             ) : (
               <p className="text-sm text-ink-mute">Primero guarda un carrito.</p>
+            )}
+            {hold && (
+              <div className="mt-4 rounded-xl bg-crema/10 p-3 text-sm" data-testid="reserva-carrito">
+                {hold.state === "activa" ? (
+                  <>
+                    <p>
+                      <b>Stock reservado</b> hasta el {fmtDateTime(hold.until)} (ya se le entregó):{" "}
+                      {hold.needs.map((n) => `${n.qty}× ${n.name}`).join(", ") || "sin productos con control de stock"}.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-mute">Al pagar, el pedido toma este stock. Si el enlace vence sin pago, vuelve a la tienda.</p>
+                    <ActionForm action={releaseCartHoldAction} confirm="¿Devolver este stock a la tienda? Úsalo si el cliente devolvió los productos." className="mt-2">
+                      <input type="hidden" name="customerId" value={c.id} />
+                      <button className={btn.secondary}>Devolver el stock a la tienda</button>
+                    </ActionForm>
+                  </>
+                ) : (
+                  <p>El cliente está pagando su carrito: el pedido tomó el stock reservado.</p>
+                )}
+              </div>
             )}
             {(events ?? []).length > 0 && (
               <ul className="mt-4 space-y-1 border-t border-line pt-3 text-xs text-ink-mute">

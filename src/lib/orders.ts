@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Grind, Product } from "@/lib/catalog-types";
 import { logEvent } from "@/lib/events";
+import { closeHoldForOrder, handHoldToOrder } from "@/lib/cart-holds";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
 import { getSettings, shippingQuote } from "@/lib/settings";
 import { parcelSize } from "@/lib/shipping";
@@ -35,6 +36,31 @@ export const orderLabel = (n: number) => `#${String(n).padStart(5, "0")}`;
 // Stock -----------------------------------------------------------------------
 
 /** Libera reservas vencidas. Se llama antes de vender y desde el cron. */
+/**
+ * Vence ya los pedidos sin pagar de un cliente (menos `exceptOrderId`) y devuelve su stock:
+ * cuando vuelve a comprar, o cuando cancela el pago en Mercado Pago, el intento anterior no
+ * debe dejar productos «agotados» hasta que pasen los 30 minutos de la reserva.
+ */
+export async function expireCustomerPendingOrders(customerId: string, exceptOrderId?: string) {
+  const db = createAdminClient();
+  let q = db.from("orders").update({ reserved_until: new Date(Date.now() - 1000).toISOString() }).eq("customer_id", customerId).eq("channel", "online").eq("status", "pendiente_pago");
+  if (exceptOrderId) q = q.neq("id", exceptOrderId);
+  const { data } = await q.select("id");
+  if (data?.length) await expirePendingOrders();
+  return data?.length ?? 0;
+}
+
+/** Vence ya un pedido sin pagar (el cliente canceló el pago) */
+export async function expireOrderNow(orderId: string) {
+  const { data } = await createAdminClient()
+    .from("orders")
+    .update({ reserved_until: new Date(Date.now() - 1000).toISOString() })
+    .eq("id", orderId)
+    .eq("status", "pendiente_pago")
+    .select("id");
+  if (data?.length) await expirePendingOrders();
+}
+
 export async function expirePendingOrders() {
   const { data, error } = await createAdminClient().rpc("expire_pending_orders");
   if (error) {
@@ -370,6 +396,10 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
     throw new Error(`No se pudo guardar el detalle del pedido: ${itemsError.message}`);
   }
 
+  // Un intento anterior del mismo cliente que quedó sin pagar ya no retiene stock: vuelve a comprar ahora
+  await expireCustomerPendingOrders(customerId!, order.id);
+  // Carrito armado desde el admin: el pedido toma el stock que estaba reservado para el cliente
+  await handHoldToOrder(customerId!, order.id).catch((e) => console.error("[orders] reserva del carrito:", e));
   const stockError = await reserveOrDelete(order.id);
   if (stockError) return { ok: false, errors: [stockError] };
 
@@ -442,6 +472,7 @@ export async function confirmOrderPaid(orderId: string, paymentId: string, amoun
       await logEvent("pago_confirmado", "order", orderId, { payment_id: paymentId, total_clp: order.total_clp });
       await sendOrderConfirmation(order);
       await sendStoreOrderAlert(order).catch((e) => console.error("[orders] aviso a la tienda:", e));
+      await closeHoldForOrder(orderId).catch((e) => console.error("[orders] reserva del carrito:", e));
       queueMetaPurchase({ ...order, status: "pagado", paid_at: new Date().toISOString() });
     }
     return;
@@ -468,6 +499,7 @@ export async function confirmOrderPaid(orderId: string, paymentId: string, amoun
   });
   await sendOrderConfirmation(order);
   await sendStoreOrderAlert(order, true).catch((e) => console.error("[orders] aviso a la tienda:", e));
+  await closeHoldForOrder(orderId).catch((e) => console.error("[orders] reserva del carrito:", e));
   queueMetaPurchase({ ...order, status: "pagado", paid_at: new Date().toISOString() });
 }
 
@@ -542,7 +574,7 @@ async function sendStoreOrderAlert(order: OrderWithDetails, late = false) {
       }${gift.mensaje ? `<br>Dedicatoria: «${escapeHtml(gift.mensaje)}»` : ""}</p>`
     : "";
 
-  await sendEmail({
+  const sent = await sendEmail({
     to: contactEmail,
     // En Preview (master) las compras son de prueba: que no se confundan con pedidos reales
     subject: `${process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production" ? "[PRUEBA] " : ""}${late ? "⚠️ Pago tardío" : "Nuevo pedido"} ${orderLabel(order.number)} · ${clp(order.total_clp)} · ${order.delivery === "retiro" ? "Retiro" : a?.commune ?? "Despacho"}`,
@@ -558,6 +590,7 @@ ${giftHtml}
 <p style="margin:24px 0"><a href="${adminUrl}" style="background:#387b4d;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none">Gestionar el pedido</a></p>`,
     ),
   });
+  await logEvent(sent ? "aviso_tienda" : "aviso_tienda_fallido", "order", order.id, { a: contactEmail.replace(/^[^@]*/, "…") });
 }
 
 /** Avisos al cliente cuando cambia el estado del pedido */
