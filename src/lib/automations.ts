@@ -54,6 +54,17 @@ async function alreadyContacted(type: string, orderId: string, customerId: strin
   return (forOrder ?? 0) > 0 || (recent ?? 0) > 0;
 }
 
+/** Pedido armado por la tienda (por ejemplo, para cobrar una diferencia): el cliente no lo inició, así que no se le escribe si no lo paga */
+async function madeByStore(orderId: string) {
+  const { count } = await createAdminClient()
+    .from("events")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "pedido_creado")
+    .eq("entity_id", orderId)
+    .not("data->>origen_pedido", "is", null);
+  return (count ?? 0) > 0;
+}
+
 /** El cliente pagó otro pedido online después de esta fecha */
 async function boughtSince(customerId: string, sinceIso: string, exceptOrderId: string) {
   const { count } = await createAdminClient()
@@ -194,6 +205,7 @@ export async function runAbandonedCartEmails() {
     if (!o.order_items.length) continue;
     if (await alreadyContacted("correo_abandono", o.id, o.customer_id, 7)) continue;
     if (await boughtSince(o.customer_id, o.created_at, o.id)) continue;
+    if (await madeByStore(o.id)) continue;
 
     const c = o.customers;
     const ok = await sendEmail({ to: c.email, ...abandonEmail(c, o.order_items, o.id) });
