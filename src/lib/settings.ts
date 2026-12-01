@@ -100,12 +100,12 @@ export const DEFAULT_SETTINGS: Settings = {
     priceMClp: BX_TARIFF.extremo.m,
     priceLClp: BX_TARIFF.extremo.l,
   })),
-  // Cajas de la tienda (medidas interiores). La grande da 3,0 kg volumétricos, justo en el límite de S:
-  // medida por fuera pasa a M, así que parte como M (se puede cambiar en Configuración)
+  // Cajas de la tienda. La grande da 3,0 kg volumétricos, justo en el límite: el cotizador de Blue Express
+  // la cobra como S (confirmado el 01-12-2026)
   boxes: [
     { name: "Caja chica", lengthCm: 25, widthCm: 15, heightCm: 12, size: "s" },
     { name: "Caja plana (autoarmable)", lengthCm: 30, widthCm: 25, heightCm: 10, size: "s" },
-    { name: "Caja grande", lengthCm: 30, widthCm: 20, heightCm: 20, size: "m" },
+    { name: "Caja grande", lengthCm: 30, widthCm: 20, heightCm: 20, size: "s" },
   ],
   freeShippingFromClp: null,
   contactEmail: "",
