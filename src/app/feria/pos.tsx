@@ -7,6 +7,7 @@ import { availability, clp } from "@/lib/catalog-utils";
 import { GRINDS } from "@/lib/grinds";
 import { GrindGlyph } from "@/components/grind-glyph";
 import { sellAction, voidSaleAction } from "./actions";
+import { FairContact } from "./fair-contact";
 
 type Line = { key: string; product: Product; grind: Grind | null; qty: number };
 type Recent = { id: string; number: number; total: number; status: string; at: string };
@@ -39,6 +40,8 @@ export function Pos({
   const [grindFor, setGrindFor] = useState<Product | null>(null);
   const [charging, setCharging] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  // Última venta: para pedirle al comprador su correo (correo de recompra con descuento online)
+  const [contactFor, setContactFor] = useState<{ id: string; number: number } | null>(null);
   const [pending, start] = useTransition();
 
   const total = lines.reduce((s, l) => s + l.product.price_clp * l.qty, 0);
@@ -97,6 +100,7 @@ export function Pos({
       if (res.ok) {
         setLines([]);
         setMessage({ tone: "ok", text: `Venta #${res.number} registrada · ${clp(res.total)}` });
+        setContactFor({ id: res.orderId, number: res.number });
       } else {
         setMessage({ tone: "bad", text: res.error });
       }
@@ -152,6 +156,8 @@ export function Pos({
           })}
           {!shown.length && <p className="col-span-full p-6 text-center text-ink-mute">No hay productos en esta categoría.</p>}
         </div>
+
+        {contactFor && <FairContact key={contactFor.id} orderId={contactFor.id} number={contactFor.number} onDone={() => setContactFor(null)} />}
 
         {recent.length > 0 && (
           <div className="mt-6">

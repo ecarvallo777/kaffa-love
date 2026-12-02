@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireStaff } from "@/lib/auth";
-import { closeSession, openSession, registerFairSale, voidFairSale, type FairSaleResult } from "@/lib/fair";
+import { attachFairContact, closeSession, openSession, registerFairSale, voidFairSale, type FairSaleResult } from "@/lib/fair";
 import type { LineInput } from "@/lib/orders";
 
 const ROLES = ["admin", "operador"] as const;
@@ -29,6 +29,17 @@ export async function sellAction(sessionId: string, lines: LineInput[]): Promise
   const res = await registerFairSale(sessionId, lines, staff.email);
   refresh();
   return res;
+}
+
+/** Contacto del comprador (opcional) para el correo de recompra */
+export async function saveFairContactAction(orderId: string, input: { email: string; name: string; phone: string; consent: boolean }): Promise<string | null> {
+  const staff = await requireStaff([...ROLES], "/feria");
+  try {
+    await attachFairContact(orderId, input, staff.email);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 export async function voidSaleAction(orderId: string): Promise<string | null> {
