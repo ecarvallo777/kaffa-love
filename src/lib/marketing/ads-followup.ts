@@ -26,16 +26,22 @@ export type AdsCampaign = {
   /** Último envío fallido (se reintenta cada hora) y su error */
   failedAt?: string;
   failedKind?: string;
+  /** Gasto real según el Administrador de anuncios, anotado a mano; después se suma el presupuesto diario */
+  actualSpend?: { clp: number; asOf: string };
 };
 
 export async function getAdsCampaign() {
   return readConfigJson<AdsCampaign | null>(FILE, null);
 }
 
-export async function setAdsCampaign(startDate: string, dailyBudgetClp: number) {
+export async function setAdsCampaign(startDate: string, dailyBudgetClp: number, actualSpendClp?: number | null) {
   const prev = await getAdsCampaign();
   const same = prev && prev.startDate === startDate;
-  await writeConfigJson(FILE, { ...(same ? prev : {}), startDate, dailyBudgetClp, sent: same ? prev.sent : {} } satisfies AdsCampaign);
+  const next: AdsCampaign = { ...(same ? prev : {}), startDate, dailyBudgetClp, sent: same ? prev.sent : {} };
+  // Un gasto real nuevo se fecha ahora; si no cambió, se conserva su fecha
+  if (actualSpendClp && actualSpendClp !== prev?.actualSpend?.clp) next.actualSpend = { clp: actualSpendClp, asOf: new Date().toISOString() };
+  if (actualSpendClp === null) delete next.actualSpend;
+  await writeConfigJson(FILE, next);
 }
 
 export async function stopAdsCampaign() {
@@ -48,7 +54,29 @@ const chileWeekday = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: "
 /** Inicio del día en Chile (aprox. con el desfase actual) */
 const dayStart = (ymd: string) => new Date(`${ymd}T00:00:00-03:00`);
 
-export type AdsStats = { visitors: number; carts: number; checkouts: number; orders: number; revenue: number; days: number; spend: number };
+export type AdsStats = {
+  visitors: number;
+  carts: number;
+  checkouts: number;
+  orders: number;
+  revenue: number;
+  days: number;
+  spend: number;
+  /** Cómo se calculó el gasto (real según Meta o estimado con el presupuesto) */
+  spendNote: string;
+};
+
+/** Gasto: el real anotado más el presupuesto de los días siguientes, o el presupuesto × días */
+function spendOf(c: AdsCampaign, days: number, now: Date) {
+  if (!c.actualSpend) return { spend: days * c.dailyBudgetClp, spendNote: `estimado: ${clp(c.dailyBudgetClp)} × ${days} días` };
+  const after = Math.max(0, (now.getTime() - new Date(c.actualSpend.asOf).getTime()) / 86400_000);
+  const extra = Math.round(after * c.dailyBudgetClp);
+  const asOf = new Date(c.actualSpend.asOf).toLocaleDateString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit" });
+  return {
+    spend: c.actualSpend.clp + extra,
+    spendNote: extra > 0 ? `${clp(c.actualSpend.clp)} real al ${asOf} + ${clp(extra)} estimado desde entonces` : `real según Meta al ${asOf}`,
+  };
+}
 
 export async function adsStats(c: AdsCampaign, now = new Date()): Promise<AdsStats> {
   const db = createAdminClient();
@@ -73,7 +101,7 @@ export async function adsStats(c: AdsCampaign, now = new Date()): Promise<AdsSta
     revenue = (data ?? []).reduce((s, o) => s + o.total_clp - (o.shipping_clp ?? 0), 0);
   }
   const days = Math.max(1, Math.ceil((now.getTime() - dayStart(c.startDate).getTime()) / 86400_000));
-  return { visitors: uniq("vista_producto"), carts: uniq("agrego_carrito"), checkouts: uniq("inicio_checkout"), orders, revenue, days, spend: days * c.dailyBudgetClp };
+  return { visitors: uniq("vista_producto"), carts: uniq("agrego_carrito"), checkouts: uniq("inicio_checkout"), orders, revenue, days, ...spendOf(c, days, now) };
 }
 
 function advice(kind: string, s: AdsStats) {
@@ -87,8 +115,8 @@ function advice(kind: string, s: AdsStats) {
     return "Hay carritos pero ninguna compra. Cambia el evento de conversión del conjunto de anuncios de «Compra» a «Agregar al carrito»: Meta aprenderá más rápido con más señales. Revisa también el costo de envío, que suele frenar la compra.";
   if (s.orders === 0) return "Hay visitas pero nadie agrega al carrito. Puede ser el precio, las fotos o el público. Mándale los números a Claude para revisar qué ajustar.";
   return s.revenue >= s.spend
-    ? "Las ventas atribuidas ya superan el gasto estimado. Si el margen lo permite, considera subir el presupuesto un 20 % (no más, para no reiniciar el aprendizaje)."
-    : "Hay compras, pero las ventas aún no cubren el gasto estimado. Sigue una semana más antes de decidir: Meta mejora con cada compra.";
+    ? "Las ventas atribuidas ya superan el gasto. Si el margen lo permite, considera subir el presupuesto un 20 % (no más, para no reiniciar el aprendizaje)."
+    : "Hay compras, pero las ventas aún no cubren el gasto. Sigue una semana más antes de decidir: Meta mejora con cada compra.";
 }
 
 const TITLES: Record<string, string> = { dia3: "Anuncios de Meta: día 3", dia7: "Anuncios de Meta: primera semana" };
@@ -110,7 +138,7 @@ ${row("Agregaron al carrito", String(s.carts))}
 ${row("Iniciaron el pago", String(s.checkouts))}
 ${row("Compras", String(s.orders))}
 ${row("Ventas (sin envío)", clp(s.revenue))}
-${row("Gasto estimado", `${clp(s.spend)} <span style="font-weight:normal;color:#8b7c70">(${clp(c.dailyBudgetClp)} × ${s.days} días)</span>`)}
+${row("Gasto en anuncios", `${clp(s.spend)} <span style="font-weight:normal;color:#8b7c70">(${s.spendNote})</span>`)}
 </table>
 <p><b>Qué hacer:</b> ${escapeHtml(advice(kind, s))}</p>
 <p style="color:#8b7c70;font-size:13px">El gasto real, el alcance y los clics están en el Administrador de anuncios de Meta. Algunas visitas no aparecen aquí si la persona rechazó las cookies o llegó al sitio por otro camino.</p>

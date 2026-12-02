@@ -59,7 +59,7 @@ export function MetaPixelSection({ config, campaign, stats }: { config: Config; 
         {campaign && stats && (
           <p className="mt-1 text-sm text-ink-soft">
             Desde el {campaign.startDate.split("-").reverse().join("-")} ({stats.days} días): <b>{stats.visitors}</b> visitas, <b>{stats.carts}</b> carritos, <b>{stats.checkouts}</b> pagos
-            iniciados, <b>{stats.orders}</b> compras por <b>{clp(stats.revenue)}</b> · gasto estimado {clp(stats.spend)}. Correo de seguimiento el día 3, el día 7 y cada lunes.
+            iniciados, <b>{stats.orders}</b> compras por <b>{clp(stats.revenue)}</b> · gasto {clp(stats.spend)} <span className="text-ink-mute">({stats.spendNote})</span>. Correo de seguimiento el día 3, el día 7 y cada lunes.
           </p>
         )}
         {campaign?.failedAt && (
@@ -83,6 +83,9 @@ export function MetaPixelSection({ config, campaign, stats }: { config: Config; 
           </Field>
           <Field label="Presupuesto diario (CLP)" className="w-44">
             <input name="budget" inputMode="numeric" defaultValue={campaign?.dailyBudgetClp ?? 5000} required className={field} />
+          </Field>
+          <Field label="Gasto real a hoy (CLP)" hint="Opcional: el «Importe gastado» del Administrador de anuncios." className="w-56">
+            <input name="actualSpend" inputMode="numeric" defaultValue={campaign?.actualSpend?.clp ?? ""} placeholder="Ej.: 26695" className={field} />
           </Field>
           <button className={btn.secondary}>{campaign ? "Guardar" : "Activar seguimiento"}</button>
         </ActionForm>
