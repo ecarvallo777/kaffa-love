@@ -43,4 +43,16 @@ const NAMES: Record<string, string> = {
   directo: "Directo o sin dato",
 };
 
+/** Canales para elegir a mano (corregir el canal de un pedido) */
+export const SOURCE_OPTIONS = Object.keys(NAMES);
+
+/**
+ * Clic en un anuncio de Meta en los últimos `days` días, según la cookie _fbc del píxel
+ * (formato fb.1.<milisegundos del clic>.<fbclid>). Solo existe si la persona aceptó las cookies.
+ */
+export function metaClickWithin(fbc: string | null | undefined, days = 7, now = Date.now()) {
+  const ms = Number(String(fbc ?? "").split(".")[2]);
+  return Number.isFinite(ms) && ms > 0 && now - ms <= days * 86400_000 && ms <= now + 60_000;
+}
+
 export const sourceName = (s: string) => NAMES[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");

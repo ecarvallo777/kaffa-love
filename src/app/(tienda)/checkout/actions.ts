@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { createOnlineOrder, type CheckoutInput } from "@/lib/orders";
 import { startPayment } from "@/lib/payments";
 import { CONSENT_COOKIE, saveAttribution } from "@/lib/marketing/meta-pixel";
+import { metaClickWithin, normalizeSource } from "@/lib/source";
 
 export type PlaceOrderResult =
   | { ok: true; redirectTo: string }
@@ -11,11 +12,16 @@ export type PlaceOrderResult =
 
 export async function placeOrder(input: CheckoutInput): Promise<PlaceOrderResult> {
   try {
+    const jar = await cookies();
+    // Atribución de 7 días: si este navegador tocó un anuncio de Meta hace menos de 7 días, la compra
+    // cuenta para el anuncio aunque ahora haya vuelto escribiendo la dirección (como Meta: clic de 7 días)
+    if (normalizeSource(input.source) !== "anuncio_meta" && jar.get(CONSENT_COOKIE)?.value === "si" && metaClickWithin(jar.get("_fbc")?.value)) {
+      input = { ...input, source: "anuncio_meta" };
+    }
     const order = await createOnlineOrder(input);
     if (!order.ok) return order;
 
     // Anuncios de Meta: solo si aceptó las cookies de publicidad en la tienda
-    const jar = await cookies();
     if (jar.get(CONSENT_COOKIE)?.value === "si") {
       const h = await headers();
       await saveAttribution(order.orderId, {

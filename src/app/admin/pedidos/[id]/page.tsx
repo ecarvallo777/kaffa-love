@@ -9,12 +9,13 @@ import { EVENT_LABELS, fmtDateTime } from "@/lib/format";
 import { getOrder, orderLabel } from "@/lib/orders";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, PageHeader, Pill, StatusPill, btn, field } from "@/components/admin/ui";
-import { changeOrderStatus, saveTracking } from "../actions";
+import { changeOrderStatus, saveTracking, setOrderSourceAction } from "../actions";
 import { getCatalog } from "@/lib/catalog";
 import { getSettings } from "@/lib/settings";
 import { PARCEL_LABEL, choosePackage, parcelItems } from "@/lib/shipping";
 import { baseOrderOf, linkedOrders } from "@/lib/linked-orders";
 import { LinkedOrderForm } from "../linked-order-form";
+import { SOURCE_OPTIONS, sourceName } from "@/lib/source";
 
 export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/[id]">) {
   await connection();
@@ -40,6 +41,7 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
   const address = order.shipping_address as Record<string, string | null> | null;
   const isOnline = order.channel === "online";
   const gift = events?.find((e) => e.type === "regalo")?.data as { mensaje: string | null; recibe: string | null } | undefined;
+  const source = ((events?.find((e) => e.type === "pedido_creado")?.data as { fuente?: string } | undefined)?.fuente ?? "directo");
 
   const actions: { status: string; label: string; primary?: boolean }[] = [];
   if (isOnline) {
@@ -95,6 +97,23 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
               </li>
             </ul>
             {order.mp_payment_id && <p className="mt-2 text-xs text-ink-mute">Pago Mercado Pago: {order.mp_payment_id}</p>}
+            {isOnline && (
+              <ActionForm action={setOrderSourceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <input type="hidden" name="orderId" value={order.id} />
+                <label htmlFor="fuente" className="text-ink-soft">
+                  Canal de llegada
+                </label>
+                <select id="fuente" name="fuente" defaultValue={source} className={`${field} h-9 w-auto`}>
+                  {SOURCE_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {sourceName(s)}
+                    </option>
+                  ))}
+                </select>
+                <button className={btn.secondary}>Guardar</button>
+                <span className="w-full text-xs text-ink-mute">Corrígelo si sabes por dónde llegó (por ejemplo, vio el anuncio y compró después desde otro navegador).</span>
+              </ActionForm>
+            )}
             {pack && (
               <p className={`mt-3 rounded-xl p-3 text-sm ${pack.oversize ? "bg-danger/10 text-danger-deep" : "bg-paper-2"}`} data-testid="caja-sugerida">
                 📦 {pack.box ? (

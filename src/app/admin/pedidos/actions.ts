@@ -7,6 +7,7 @@ import { logEvent } from "@/lib/events";
 import { getOrder, notifyStatusChange } from "@/lib/orders";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
 import { createLinkedOrder, type LinkedLine } from "@/lib/linked-orders";
+import { SOURCE_OPTIONS, sourceName } from "@/lib/source";
 import type { ActionResult } from "@/components/admin/action-form";
 
 /** Cambios de estado permitidos para pedidos online */
@@ -79,6 +80,27 @@ export async function saveTracking(_prev: ActionResult, form: FormData): Promise
   await logEvent("estado_cambiado", "order", orderId, { tracking, por: staff.email });
   refresh();
   return { ok: "Número de seguimiento guardado." };
+}
+
+/**
+ * Corrige el canal de llegada de un pedido (por ejemplo, alguien tocó el anuncio en Instagram y
+ * compró después desde otro navegador). Reportes y el seguimiento de la campaña leen este dato.
+ */
+export async function setOrderSourceAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const orderId = String(form.get("orderId") ?? "");
+  const fuente = String(form.get("fuente") ?? "");
+  if (!SOURCE_OPTIONS.includes(fuente)) return { error: "Elige un canal." };
+  const db = createAdminClient();
+  const { data: ev } = await db.from("events").select("id, data").eq("type", "pedido_creado").eq("entity_id", orderId).maybeSingle();
+  if (!ev) return { error: "Este pedido no tiene registro de creación." };
+  const before = (ev.data as { fuente?: string } | null)?.fuente ?? "directo";
+  if (before === fuente) return { ok: "Ya tenía ese canal." };
+  const { error } = await db.from("events").update({ data: { ...(ev.data as object), fuente } }).eq("id", ev.id);
+  if (error) return { error: error.message };
+  await logEvent("fuente_corregida", "order", orderId, { de: before, a: fuente, por: staff.email });
+  refresh();
+  return { ok: `Canal cambiado a «${sourceName(fuente)}».` };
 }
 
 /** «Agregar productos (cobro aparte)»: pedido vinculado con su propio enlace de pago */
