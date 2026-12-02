@@ -42,7 +42,7 @@ async function Review({ params, searchParams }: Pick<PageProps<"/resena/[orden]"
       <p className="text-xs font-medium tracking-[0.2em] text-accent uppercase">Pedido {orderLabel(order.number)}</p>
       <h1 className="mt-3 font-display text-4xl font-light tracking-tight sm:text-5xl">¿Cómo estuvo tu café?</h1>
       <p className="mt-4 text-ink-soft">
-        Somos un tostador pequeño y tu opinión ayuda a que más gente nos encuentre. Cuéntanos qué te pareció cada producto: toma menos de un minuto.
+        Somos una tostaduría pequeña y tu opinión ayuda a que más gente nos encuentre. Cuéntanos qué te pareció cada producto: toma menos de un minuto.
       </p>
       <ReviewForm orderId={order.id} token={token} defaultName={order.defaultName} products={order.products} googleUrl={googleUrl || null} />
     </>

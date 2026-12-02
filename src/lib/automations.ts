@@ -143,7 +143,7 @@ export function reviewEmail(c: Pick<Customer, "email" | "name">, items: Item[], 
       `${name ? `${escapeHtml(name)}, ¿c` : "¿C"}ómo estuvo tu café?`,
       `<p>Hace unos días recibiste tu pedido de Kaffa Love:</p>
 ${itemsTable(items)}
-<p>Somos un tostador pequeño y tu opinión nos ayuda mucho a que más gente nos encuentre. ¿Nos cuentas qué te pareció? Toma menos de un minuto.</p>
+<p>Somos una tostaduría pequeña y tu opinión nos ayuda mucho a que más gente nos encuentre. ¿Nos cuentas qué te pareció? Toma menos de un minuto.</p>
 ${button(escapeHtml(url), "Dar mi opinión")}
 <p style="color:#8b7c70;font-size:13px">Si algo no salió bien, responde este correo y lo solucionamos.</p>
 ${footer(c.email)}`,
