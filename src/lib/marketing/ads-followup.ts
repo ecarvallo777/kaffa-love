@@ -64,6 +64,8 @@ export type AdsStats = {
   spend: number;
   /** Cómo se calculó el gasto (real según Meta o estimado con el presupuesto) */
   spendNote: string;
+  /** Clientes nuevos del anuncio y cuántos volvieron a comprar después (con sus compras y ventas sin envío) */
+  repeat: { customers: number; repeaters: number; orders: number; revenue: number };
 };
 
 /** Gasto: el real anotado más el presupuesto de los días siguientes, o el presupuesto × días */
@@ -95,13 +97,44 @@ export async function adsStats(c: AdsCampaign, now = new Date()): Promise<AdsSta
   const ids = (created ?? []).map((e) => e.entity_id).filter(Boolean) as string[];
   let orders = 0;
   let revenue = 0;
+  const repeat = { customers: 0, repeaters: 0, orders: 0, revenue: 0 };
   if (ids.length) {
-    const { data } = await db.from("orders").select("id, total_clp, shipping_clp").in("id", ids).in("status", PAID_STATUSES);
+    const { data } = await db.from("orders").select("id, customer_id, created_at, total_clp, shipping_clp").in("id", ids).in("status", PAID_STATUSES);
     orders = data?.length ?? 0;
     revenue = (data ?? []).reduce((s, o) => s + o.total_clp - (o.shipping_clp ?? 0), 0);
+
+    // Recompra: clientes cuya primera compra vino del anuncio y que después volvieron a comprar
+    // online (por cualquier canal: correo de recompra, directo, otro anuncio…)
+    const first = new Map<string, { id: string; at: string }>();
+    for (const o of data ?? []) {
+      if (!o.customer_id) continue;
+      const f = first.get(o.customer_id);
+      if (!f || o.created_at < f.at) first.set(o.customer_id, { id: o.id, at: o.created_at });
+    }
+    repeat.customers = first.size;
+    if (first.size) {
+      const { data: all } = await db
+        .from("orders")
+        .select("id, customer_id, created_at, total_clp, shipping_clp")
+        .eq("channel", "online")
+        .in("customer_id", [...first.keys()])
+        .in("status", PAID_STATUSES);
+      // Los cobros aparte armados por la tienda (completar un pedido) no cuentan como recompra
+      const { data: linked } = await db.from("events").select("entity_id").eq("type", "pedido_creado").in("entity_id", (all ?? []).map((o) => o.id)).not("data->>origen_pedido", "is", null);
+      const isLinked = new Set((linked ?? []).map((e) => e.entity_id));
+      const who = new Set<string>();
+      for (const o of all ?? []) {
+        const f = first.get(o.customer_id!);
+        if (!f || o.id === f.id || o.created_at <= f.at || isLinked.has(o.id)) continue;
+        who.add(o.customer_id!);
+        repeat.orders++;
+        repeat.revenue += o.total_clp - (o.shipping_clp ?? 0);
+      }
+      repeat.repeaters = who.size;
+    }
   }
   const days = Math.max(1, Math.ceil((now.getTime() - dayStart(c.startDate).getTime()) / 86400_000));
-  return { visitors: uniq("vista_producto"), carts: uniq("agrego_carrito"), checkouts: uniq("inicio_checkout"), orders, revenue, days, ...spendOf(c, days, now) };
+  return { visitors: uniq("vista_producto"), carts: uniq("agrego_carrito"), checkouts: uniq("inicio_checkout"), orders, revenue, days, repeat, ...spendOf(c, days, now) };
 }
 
 function advice(kind: string, s: AdsStats) {
@@ -114,9 +147,17 @@ function advice(kind: string, s: AdsStats) {
   if (s.orders === 0 && s.carts > 0)
     return "Hay carritos pero ninguna compra. Cambia el evento de conversión del conjunto de anuncios de «Compra» a «Agregar al carrito»: Meta aprenderá más rápido con más señales. Revisa también el costo de envío, que suele frenar la compra.";
   if (s.orders === 0) return "Hay visitas pero nadie agrega al carrito. Puede ser el precio, las fotos o el público. Mándale los números a Claude para revisar qué ajustar.";
-  return s.revenue >= s.spend
-    ? "Las ventas atribuidas ya superan el gasto. Si el margen lo permite, considera subir el presupuesto un 20 % (no más, para no reiniciar el aprendizaje)."
-    : "Hay compras, pero las ventas aún no cubren el gasto. Sigue una semana más antes de decidir: Meta mejora con cada compra.";
+  // Lo que decide si el anuncio se paga es que los clientes vuelvan a comprar (la primera compra deja poco)
+  const r = s.repeat;
+  if (r.repeaters > 0) {
+    const pct = Math.round((r.repeaters / r.customers) * 100);
+    return pct >= 25
+      ? `${r.repeaters} de ${r.customers} clientes del anuncio ya volvieron a comprar (${pct} %): el anuncio se está pagando con las recompras. Si el costo por cliente se mantiene, puedes subir el presupuesto un 20 % (no más, para no reiniciar el aprendizaje).`
+      : `${r.repeaters} de ${r.customers} clientes del anuncio volvieron a comprar (${pct} %). Vas bien, pero mantén el presupuesto hasta que la recompra supere ~25 %.`;
+  }
+  if (s.days < 35)
+    return "Hay compras, pero todavía nadie volvió a comprar (es pronto: el café dura 3 a 4 semanas). La primera compra deja poco; el anuncio se paga con la segunda. Mantén el presupuesto y revisa la recompra en las próximas semanas.";
+  return "Pasó más de un mes y ningún cliente del anuncio volvió a comprar: el anuncio no se está pagando. Considera pausarlo o mostrar solo cafés y packs, y conversa con Claude qué ajustar.";
 }
 
 const TITLES: Record<string, string> = { dia3: "Anuncios de Meta: día 3", dia7: "Anuncios de Meta: primera semana" };
@@ -139,6 +180,8 @@ ${row("Iniciaron el pago", String(s.checkouts))}
 ${row("Compras", String(s.orders))}
 ${row("Ventas (sin envío)", clp(s.revenue))}
 ${row("Gasto en anuncios", `${clp(s.spend)} <span style="font-weight:normal;color:#8b7c70">(${s.spendNote})</span>`)}
+${s.repeat.customers ? row("Costo por cliente nuevo", clp(Math.round(s.spend / s.repeat.customers))) : ""}
+${row("Volvieron a comprar", s.repeat.customers ? `${s.repeat.repeaters} de ${s.repeat.customers} clientes${s.repeat.orders ? ` · ${s.repeat.orders} ${s.repeat.orders === 1 ? "compra" : "compras"} por ${clp(s.repeat.revenue)}` : ""}` : "—")}
 </table>
 <p><b>Qué hacer:</b> ${escapeHtml(advice(kind, s))}</p>
 <p style="color:#8b7c70;font-size:13px">El gasto real, el alcance y los clics están en el Administrador de anuncios de Meta. Algunas visitas no aparecen aquí si la persona rechazó las cookies o llegó al sitio por otro camino.</p>

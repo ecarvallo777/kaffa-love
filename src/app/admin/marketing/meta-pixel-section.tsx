@@ -59,7 +59,14 @@ export function MetaPixelSection({ config, campaign, stats }: { config: Config; 
         {campaign && stats && (
           <p className="mt-1 text-sm text-ink-soft">
             Desde el {campaign.startDate.split("-").reverse().join("-")} ({stats.days} días): <b>{stats.visitors}</b> visitas, <b>{stats.carts}</b> carritos, <b>{stats.checkouts}</b> pagos
-            iniciados, <b>{stats.orders}</b> compras por <b>{clp(stats.revenue)}</b> · gasto {clp(stats.spend)} <span className="text-ink-mute">({stats.spendNote})</span>. Correo de seguimiento el día 3, el día 7 y cada lunes.
+            iniciados, <b>{stats.orders}</b> compras por <b>{clp(stats.revenue)}</b> · gasto {clp(stats.spend)} <span className="text-ink-mute">({stats.spendNote})</span>.
+            {stats.repeat.customers > 0 && (
+              <>
+                {" "}
+                Costo por cliente nuevo <b>{clp(Math.round(stats.spend / stats.repeat.customers))}</b> · volvieron a comprar <b>{stats.repeat.repeaters} de {stats.repeat.customers}</b>.
+              </>
+            )}{" "}
+            Correo de seguimiento el día 3, el día 7 y cada lunes.
           </p>
         )}
         {campaign?.failedAt && (
