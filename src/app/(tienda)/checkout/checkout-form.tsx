@@ -379,7 +379,7 @@ export function CheckoutForm({
             {gift && (
               <div className="mt-4 grid gap-4">
                 {draft.delivery === "despacho" && (
-                  <Field label="¿A nombre de quién va? (opcional)" hint="Si no eres tú quien lo recibe.">
+                  <Field label="¿Para quién es el regalo?" hint="Opcional.">
                     <input value={giftRecipient} onChange={(e) => setGiftRecipient(e.target.value)} maxLength={80} className={input} />
                   </Field>
                 )}
