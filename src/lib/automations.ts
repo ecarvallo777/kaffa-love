@@ -122,9 +122,9 @@ export function repurchaseEmail(c: Pick<Customer, "email" | "name">, coffeeItems
   const stillSold = main.active && main.visible_online;
   const more = `<a href="${siteUrl()}/categoria/cafe-de-especialidad?utm_source=correo" style="color:#387b4d">Mira los cafés de esta temporada</a>`;
   return {
-    subject: `¿Se te está acabando el ${shortName}?`,
+    subject: `¿Se te está acabando tu café ${shortName}?`,
     html: emailLayout(
-      `¿Se te está acabando el ${escapeHtml(shortName)}?`,
+      `¿Se te está acabando tu café ${escapeHtml(shortName)}?`,
       `<p>${name ? `Hola ${escapeHtml(name)}: h` : "H"}ace unas semanas te llevaste:</p>
 ${itemsTable(coffeeItems)}
 <p>Una bolsa de 250 g rinde más o menos ${days} días de café diario. Si quieres repetir, lo dejamos listo con la misma molienda:</p>
