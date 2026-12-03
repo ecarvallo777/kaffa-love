@@ -101,6 +101,10 @@ export function CheckoutForm({
   const [gift, setGift] = useState(false);
   const [giftMessage, setGiftMessage] = useState("");
   const [giftRecipient, setGiftRecipient] = useState("");
+  // Con despacho: ¿lo recibe quien recibe el regalo (su nombre, teléfono y dirección) o quien compra?
+  const [giftTo, setGiftTo] = useState<"" | "destinatario" | "comprador">("");
+  const [giftPhone, setGiftPhone] = useState("");
+  const giftDirect = gift && draft.delivery === "despacho" && giftTo === "destinatario";
   const [errors, setErrors] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const [redirecting, setRedirecting] = useState(false);
@@ -197,7 +201,13 @@ export function CheckoutForm({
               }
             : undefined,
         lines: lines.map((l) => ({ productId: l.productId, grind: l.grind, qty: l.qty })),
-        gift: gift ? { message: giftMessage, recipient: draft.delivery === "despacho" ? giftRecipient : "" } : undefined,
+        gift: gift
+          ? {
+              message: giftMessage,
+              recipient: draft.delivery === "despacho" ? giftRecipient : "",
+              ...(draft.delivery === "despacho" ? { shipTo: giftTo || undefined, recipientPhone: giftTo === "destinatario" ? giftPhone : "" } : {}),
+            }
+          : undefined,
       });
       if (res.ok) {
         setRedirecting(true);
@@ -308,9 +318,79 @@ export function CheckoutForm({
             </div>
           )}
 
+          <div className="mt-5 rounded-2xl border border-line p-4" data-testid="regalo">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked={gift} onChange={(e) => setGift(e.target.checked)} className="mt-1 size-4 accent-accent" />
+              <span>
+                <span className="block font-medium">Es para regalo</span>
+                <span className="block text-sm text-ink-mute">Lo envolvemos para regalo, con tu dedicatoria en una tarjeta y sin precios. Sin costo.</span>
+              </span>
+            </label>
+            {gift && (
+              <div className="mt-4 grid gap-4">
+                {draft.delivery === "despacho" && (
+                  <div role="radiogroup" aria-label="¿Quién recibe el pedido?">
+                    <span className="mb-1.5 block text-sm font-medium">¿Quién recibe el pedido?</span>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <DeliveryOption
+                        checked={giftTo === "destinatario"}
+                        onSelect={() => setGiftTo("destinatario")}
+                        title="Quien recibe el regalo"
+                        detail="Lo enviamos directo a su casa"
+                      />
+                      <DeliveryOption checked={giftTo === "comprador"} onSelect={() => setGiftTo("comprador")} title="Yo" detail="Me llega a mí y yo lo entrego" />
+                    </div>
+                  </div>
+                )}
+                {giftDirect ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Nombre de quien recibe">
+                      <input required value={giftRecipient} onChange={(e) => setGiftRecipient(e.target.value)} maxLength={80} autoComplete="off" className={input} />
+                    </Field>
+                    <Field label="Teléfono de quien recibe" hint="Para coordinar la entrega con Blue Express.">
+                      <input
+                        type="tel"
+                        required
+                        inputMode="tel"
+                        autoComplete="off"
+                        placeholder="+56 9 1234 5678"
+                        value={giftPhone}
+                        onChange={(e) => setGiftPhone(e.target.value)}
+                        maxLength={30}
+                        className={input}
+                      />
+                    </Field>
+                  </div>
+                ) : (
+                  draft.delivery === "despacho" &&
+                  giftTo === "comprador" && (
+                    <Field label="¿Para quién es el regalo?" hint="Opcional. Lo escribimos en la tarjeta.">
+                      <input value={giftRecipient} onChange={(e) => setGiftRecipient(e.target.value)} maxLength={80} className={input} />
+                    </Field>
+                  )
+                )}
+                <Field label="Dedicatoria (opcional)" hint={`${giftMessage.length}/300`}>
+                  <textarea
+                    value={giftMessage}
+                    onChange={(e) => setGiftMessage(e.target.value)}
+                    maxLength={300}
+                    rows={3}
+                    placeholder="Ej.: ¡Feliz Navidad! Para que disfrutes tus mañanas. Con cariño, Ana."
+                    className="w-full rounded-xl border border-line bg-paper px-4 py-3 text-base outline-none transition-colors placeholder:text-ink-mute/70 focus:border-ink"
+                  />
+                </Field>
+              </div>
+            )}
+          </div>
+
           {draft.delivery === "despacho" && (
             <div className="mt-5 grid gap-4 sm:grid-cols-6">
-              {profile && profile.addresses.length > 0 && (
+              {giftDirect && (
+                <p className="font-medium sm:col-span-6" data-testid="direccion-regalo">
+                  Dirección de {giftRecipient.trim() || "quien recibe el regalo"}
+                </p>
+              )}
+              {profile && profile.addresses.length > 0 && !giftDirect && (
                 <Field label="Tus direcciones" className="sm:col-span-6">
                   <select
                     value=""
@@ -367,35 +447,6 @@ export function CheckoutForm({
               )}
             </div>
           )}
-
-          <div className="mt-5 rounded-2xl border border-line p-4" data-testid="regalo">
-            <label className="flex items-start gap-3">
-              <input type="checkbox" checked={gift} onChange={(e) => setGift(e.target.checked)} className="mt-1 size-4 accent-accent" />
-              <span>
-                <span className="block font-medium">Es para regalo</span>
-                <span className="block text-sm text-ink-mute">Lo envolvemos para regalo, con tu dedicatoria en una tarjeta y sin precios. Sin costo.</span>
-              </span>
-            </label>
-            {gift && (
-              <div className="mt-4 grid gap-4">
-                {draft.delivery === "despacho" && (
-                  <Field label="¿Para quién es el regalo?" hint="Opcional.">
-                    <input value={giftRecipient} onChange={(e) => setGiftRecipient(e.target.value)} maxLength={80} className={input} />
-                  </Field>
-                )}
-                <Field label="Dedicatoria (opcional)" hint={`${giftMessage.length}/300`}>
-                  <textarea
-                    value={giftMessage}
-                    onChange={(e) => setGiftMessage(e.target.value)}
-                    maxLength={300}
-                    rows={3}
-                    placeholder="Ej.: ¡Feliz Navidad! Para que disfrutes tus mañanas. Con cariño, Ana."
-                    className="w-full rounded-xl border border-line bg-paper px-4 py-3 text-base outline-none transition-colors placeholder:text-ink-mute/70 focus:border-ink"
-                  />
-                </Field>
-              </div>
-            )}
-          </div>
         </Step>
       </div>
 

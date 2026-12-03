@@ -207,8 +207,12 @@ export type CheckoutInput = {
     notes?: string;
   };
   lines: LineInput[];
-  /** Es para regalo: dedicatoria y nombre de quien recibe (se guarda como evento «regalo» del pedido) */
-  gift?: { message?: string; recipient?: string };
+  /**
+   * Es para regalo: dedicatoria y nombre de quien recibe (se guarda como evento «regalo» del pedido).
+   * Con despacho, `shipTo` dice quién recibe el paquete: si es «destinatario», la dirección es la suya
+   * y su nombre y teléfono van con la dirección del pedido (para la etiqueta de Blue Express).
+   */
+  gift?: { message?: string; recipient?: string; recipientPhone?: string; shipTo?: "destinatario" | "comprador" };
 };
 
 export type CheckoutResult =
@@ -229,6 +233,14 @@ export function validateCheckout(input: CheckoutInput): string[] {
     if (!a?.number?.trim()) e.push("Ingresa el número de la dirección.");
     if (!a?.commune?.trim()) e.push("Ingresa la comuna.");
     if (!a?.region || !(REGIONES as readonly string[]).includes(a.region)) e.push("Elige la región.");
+    // Regalo con despacho: quién lo recibe; si es la otra persona, su nombre y teléfono para Blue Express
+    if (input.gift) {
+      if (input.gift.shipTo !== "destinatario" && input.gift.shipTo !== "comprador") e.push("Indica quién recibe el pedido de regalo.");
+      if (input.gift.shipTo === "destinatario") {
+        if ((input.gift.recipient?.trim().length ?? 0) < 2) e.push("Ingresa el nombre de quien recibe el regalo.");
+        if ((input.gift.recipientPhone?.replace(/\D/g, "").length ?? 0) < 8) e.push("Ingresa el teléfono de quien recibe el regalo.");
+      }
+    }
   }
   if (input.delivery !== "retiro" && input.delivery !== "despacho") e.push("Elige cómo recibir tu pedido.");
   return e;
@@ -355,7 +367,13 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
           notes: input.address!.notes?.trim() || null,
         }
       : null;
-  if (address) {
+  const giftDirect = !!address && input.gift?.shipTo === "destinatario";
+  const shippingAddress =
+    address && giftDirect
+      ? { ...address, recipient_name: input.gift!.recipient!.trim().slice(0, 80), recipient_phone: input.gift!.recipientPhone!.trim().slice(0, 30) }
+      : address;
+  // La dirección de quien recibe un regalo no se guarda en las direcciones de quien compra
+  if (address && !giftDirect) {
     // Solo se guarda si es nueva para este cliente (así no se acumulan direcciones repetidas)
     const { data: saved } = await db
       .from("addresses")
@@ -374,7 +392,7 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
       status: "pendiente_pago",
       customer_id: customerId,
       delivery: input.delivery,
-      shipping_address: address,
+      shipping_address: shippingAddress,
       pickup_location_id: pickupLocationId,
       subtotal_clp: priced.subtotal,
       shipping_clp: shippingClp,
@@ -390,6 +408,7 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
     await logEvent("regalo", "order", order.id, {
       mensaje: input.gift.message?.trim().slice(0, 300) || null,
       recibe: input.gift.recipient?.trim().slice(0, 80) || null,
+      ...(address ? { directo: giftDirect } : {}),
     }).catch((e) => console.error("[orders] regalo:", e));
   }
 
@@ -577,7 +596,7 @@ async function sendStoreOrderAlert(order: OrderWithDetails, late = false) {
       ? `<b>Retiro</b> en ${escapeHtml(pickup?.name ?? "lugar de retiro")}`
       : `<b>Despacho</b> a ${escapeHtml([a?.street, a?.number, a?.apartment].filter(Boolean).join(" "))}, ${escapeHtml([a?.commune, a?.region].filter(Boolean).join(", "))}${
           a?.notes ? `<br><span style="color:#8b7c70">Nota: ${escapeHtml(a.notes)}</span>` : ""
-        }`;
+        }${a?.recipient_name ? `<br>🎁 <b>Recibe:</b> ${escapeHtml(a.recipient_name)}${a.recipient_phone ? ` · ${escapeHtml(a.recipient_phone)}` : ""}` : ""}`;
   const adminUrl = `${siteUrl()}/admin/pedidos/${order.id}`;
   const gift = await getGift(order.id);
   const giftHtml = gift

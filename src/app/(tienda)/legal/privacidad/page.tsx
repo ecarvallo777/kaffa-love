@@ -31,7 +31,7 @@ export default async function PrivacyPage() {
         <li><strong>Contacto:</strong> nombre, correo y teléfono que ingresas al comprar o crear tu cuenta.</li>
         <li><strong>Despacho:</strong> dirección y comuna, solo si eliges despacho a domicilio.</li>
         <li><strong>Compras:</strong> productos, montos, fechas y estado de tus pedidos.</li>
-        <li><strong>Regalos:</strong> si marcas que es para regalo, la dedicatoria y el nombre de quien lo recibe.</li>
+        <li><strong>Regalos:</strong> si marcas que es para regalo, la dedicatoria y el nombre de quien lo recibe; si se lo enviamos directo, también su teléfono y dirección, solo para entregarle el pedido.</li>
         <li>
           <strong>Reseñas:</strong> si opinas sobre un producto que compraste, tus estrellas, tu comentario y el nombre que elijas mostrar (te sugerimos tu nombre y la
           inicial del apellido). Las publicamos en la tienda con la marca «Compra verificada».

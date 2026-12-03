@@ -249,6 +249,19 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
                     <span className="text-ink-mute">Despacho a:</span> {address.street} {address.number}
                     {address.apartment ? `, ${address.apartment}` : ""}, {address.commune}, {address.region}
                     {address.notes && <span className="block text-ink-soft">“{address.notes}”</span>}
+                    {address.recipient_name && (
+                      <span className="mt-2 block rounded-xl bg-leaf/10 px-3 py-2">
+                        🎁 <b>Recibe:</b> {address.recipient_name}
+                        {address.recipient_phone && (
+                          <>
+                            {" · "}
+                            <a href={`tel:${address.recipient_phone}`} className="underline-offset-4 hover:underline">
+                              {address.recipient_phone}
+                            </a>
+                          </>
+                        )}
+                      </span>
+                    )}
                   </p>
                 ) : null}
               </div>

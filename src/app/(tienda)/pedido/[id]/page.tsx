@@ -56,7 +56,14 @@ async function OrderView({ params, searchParams }: PageProps<"/pedido/[id]">) {
   const canCreateAccount =
     !!customer && !customer.auth_user_id && paidStatuses.includes(order.status) && !!order.paid_at && new Date(order.paid_at) > hoursAgo(48);
   const pickup = order.pickup_locations as { name: string; address: string; hours: string } | null;
-  const address = order.shipping_address as { street: string; number: string; apartment?: string | null; commune: string; region: string } | null;
+  const address = order.shipping_address as {
+    street: string;
+    number: string;
+    apartment?: string | null;
+    commune: string;
+    region: string;
+    recipient_name?: string | null;
+  } | null;
   const reservationActive = order.status === "pendiente_pago" && order.reserved_until && new Date(order.reserved_until) > new Date();
 
   const hero = statusHero(order.status, order.delivery, lastAttemptFailed);
@@ -99,6 +106,7 @@ async function OrderView({ params, searchParams }: PageProps<"/pedido/[id]">) {
           )}
           {order.delivery === "despacho" && address && (
             <div className="mt-2 text-ink-soft">
+              {address.recipient_name && <p className="font-medium text-ink">🎁 Para {address.recipient_name}</p>}
               <p>
                 {address.street} {address.number}
                 {address.apartment ? `, ${address.apartment}` : ""}
