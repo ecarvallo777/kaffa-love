@@ -31,7 +31,7 @@ async function Recover({ searchParams }: Pick<PageProps<"/carrito/recuperar">, "
     .from("order_items")
     .select("product_id, product_name, unit_price_clp, quantity, grind, orders!inner(channel)")
     .eq("order_id", orderId)
-    .in("orders.channel", ["online", "feria"]);
+    .eq("orders.channel", "online");
   const items = (data ?? []).map((i) => ({
     productId: i.product_id as string,
     name: i.product_name as string,

@@ -72,7 +72,7 @@ export async function openSession(input: {
   return session as FairSession;
 }
 
-export type FairSaleResult = { ok: true; orderId: string; number: number; total: number } | { ok: false, error: string };
+export type FairSaleResult = { ok: true; number: number; total: number } | { ok: false, error: string };
 
 export async function registerFairSale(sessionId: string, lines: LineInput[], email: string): Promise<FairSaleResult> {
   const session = await getOpenSession();
@@ -125,42 +125,7 @@ export async function registerFairSale(sessionId: string, lines: LineInput[], em
     por: email,
     items: priced.lines.map((l) => ({ product_id: l.product.id, qty: l.qty, grind: l.grind })),
   });
-  return { ok: true, orderId: order.id, number: order.number, total: order.total_clp };
-}
-
-/**
- * Contacto del comprador de una venta de feria (opcional, lo pide quien vende): queda como cliente
- * y, si aceptó novedades, le llega el correo de recompra cuando se le esté acabando el café, con el
- * descuento de bienvenida para su primera compra online.
- */
-export async function attachFairContact(
-  orderId: string,
-  input: { email: string; name: string; phone: string; consent: boolean },
-  staffEmail: string,
-) {
-  const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Revisa el correo.");
-  const db = createAdminClient();
-  const { data: order } = await db.from("orders").select("id, channel, customer_id").eq("id", orderId).maybeSingle();
-  if (!order || order.channel !== "feria") throw new Error("No encontramos la venta.");
-  const name = input.name.trim().slice(0, 80) || null;
-  const phone = input.phone.trim().slice(0, 30) || null;
-  const consent = input.consent ? { marketing_consent: true, marketing_consent_at: new Date().toISOString() } : {};
-  const { data: existing } = await db.from("customers").select("id, name, phone").eq("email", email).maybeSingle();
-  let customerId = existing?.id as string | undefined;
-  if (existing) {
-    await db
-      .from("customers")
-      .update({ ...(name && !existing.name ? { name } : {}), ...(phone && !existing.phone ? { phone } : {}), ...consent })
-      .eq("id", existing.id);
-  } else {
-    const { data, error } = await db.from("customers").insert({ email, name, phone, marketing_consent: input.consent, ...(input.consent ? consent : {}) }).select("id").single();
-    if (error) throw new Error(error.message);
-    customerId = data.id;
-  }
-  await db.from("orders").update({ customer_id: customerId, updated_at: new Date().toISOString() }).eq("id", orderId);
-  await logEvent("contacto_feria", "order", orderId, { customer_id: customerId, novedades: input.consent, por: staffEmail });
-  return { customerId: customerId!, isNew: !existing };
+  return { ok: true, number: order.number, total: order.total_clp };
 }
 
 /** Anula una venta de la jornada abierta y devuelve su stock */

@@ -116,26 +116,20 @@ ${footer(c.email)}`,
   };
 }
 
-/**
- * `fairWelcomePct`: si la compra fue en la feria, el enlace lleva utm_source=feria para que su
- * primera compra online tenga el descuento de bienvenida (y se lo contamos).
- */
-export function repurchaseEmail(c: Pick<Customer, "email" | "name">, coffeeItems: Item[], orderId: string, main: Coffee, days: number, fairWelcomePct = 0) {
+export function repurchaseEmail(c: Pick<Customer, "email" | "name">, coffeeItems: Item[], orderId: string, main: Coffee, days: number) {
   const name = firstName(c);
   const shortName = main.name.split(",")[0];
   const stillSold = main.active && main.visible_online;
-  const src = fairWelcomePct ? "feria" : "correo";
-  const more = `<a href="${siteUrl()}/categoria/cafe-de-especialidad?utm_source=${src}" style="color:#387b4d">Mira los cafés de esta temporada</a>`;
+  const more = `<a href="${siteUrl()}/categoria/cafe-de-especialidad?utm_source=correo" style="color:#387b4d">Mira los cafés de esta temporada</a>`;
   return {
-    subject: `¿Se te está acabando tu café ${shortName}?`,
+    subject: `¿Se te está acabando el ${shortName}?`,
     html: emailLayout(
-      `¿Se te está acabando tu café ${escapeHtml(shortName)}?`,
-      `<p>${name ? `Hola ${escapeHtml(name)}: h` : "H"}ace unas semanas te llevaste${fairWelcomePct ? " en la feria" : ""}:</p>
+      `¿Se te está acabando el ${escapeHtml(shortName)}?`,
+      `<p>${name ? `Hola ${escapeHtml(name)}: h` : "H"}ace unas semanas te llevaste:</p>
 ${itemsTable(coffeeItems)}
 <p>Una bolsa de 250 g rinde más o menos ${days} días de café diario. Si quieres repetir, lo dejamos listo con la misma molienda:</p>
-${fairWelcomePct ? `<p><b>Pídelo online con ${fairWelcomePct} % de descuento</b> en tu primera compra en kaffalove.cl (se aplica solo al pagar) y te lo enviamos a tu casa, o retíralo sin costo.</p>` : ""}
-${button(`${siteUrl()}/carrito/recuperar?pedido=${orderId}&origen=recompra&utm_source=${src}`, "Repetir mi pedido")}
-<p>${stillSold ? `¿Quieres probar algo distinto? ${more} o <a href="${siteUrl()}/producto/${main.slug}?utm_source=${src}#receta" style="color:#387b4d">la receta de tu café</a>.` : `${more}.`}</p>
+${button(`${siteUrl()}/carrito/recuperar?pedido=${orderId}&origen=recompra&utm_source=correo`, "Repetir mi pedido")}
+<p>${stillSold ? `¿Quieres probar algo distinto? ${more} o <a href="${siteUrl()}/producto/${main.slug}?utm_source=correo#receta" style="color:#387b4d">la receta de tu café</a>.` : `${more}.`}</p>
 ${footer(c.email)}`,
     ),
   };
@@ -233,9 +227,8 @@ export async function runRepurchaseEmails() {
   const [{ data }, { data: coffees }] = await Promise.all([
     db
       .from("orders")
-      .select(`${ORDER_SELECT}, channel`)
-      // También las ventas de feria en que el cliente dejó su correo (Punto de venta → contacto)
-      .in("channel", ["online", "feria"])
+      .select(ORDER_SELECT)
+      .eq("channel", "online")
       .in("status", PAID_STATUSES)
       .eq("customers.marketing_consent", true)
       .gte("paid_at", new Date(now - (days + 5) * DAY).toISOString())
@@ -255,8 +248,7 @@ export async function runRepurchaseEmails() {
     if (await boughtSince(o.customer_id, o.paid_at ?? o.created_at, o.id)) continue;
 
     const c = o.customers;
-    const fromFair = (o as Row & { channel?: string }).channel === "feria";
-    const ok = await sendEmail({ to: c.email, ...repurchaseEmail(c, coffeeItems, o.id, coffeeById.get(coffeeItems[0].product_id)!, days, fromFair ? settings.welcomePct : 0) });
+    const ok = await sendEmail({ to: c.email, ...repurchaseEmail(c, coffeeItems, o.id, coffeeById.get(coffeeItems[0].product_id)!, days) });
     if (!ok) break;
     await logEvent("correo_recompra", "order", o.id, { customer_id: o.customer_id, pedido: o.number, dias: days });
     sent++;
