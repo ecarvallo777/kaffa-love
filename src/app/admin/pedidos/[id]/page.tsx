@@ -174,7 +174,7 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
 
           {gift && (
             <Card title="🎁 Es para regalo">
-              <p className="text-sm font-medium">No incluyas precios ni boleta en el paquete.</p>
+              <p className="text-sm font-medium">Envuélvelo para regalo, escribe la dedicatoria en una tarjeta y no incluyas precios ni boleta en el paquete.</p>
               {gift.recibe && (
                 <p className="mt-2 text-sm">
                   Va a nombre de: <b>{gift.recibe}</b>

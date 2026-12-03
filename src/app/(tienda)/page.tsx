@@ -47,7 +47,7 @@ export default async function Home() {
             id="regalos"
             eyebrow="🎄 Navidad"
             title="Regala buen café"
-            lead="Packs listos para regalar. Marca «Es para regalo» al pagar y lo enviamos con tu dedicatoria y sin precios en el paquete."
+            lead="Packs listos para regalar. Marca «Es para regalo» al pagar: lo envolvemos, escribimos tu dedicatoria y lo enviamos directo a su casa."
             href={catSlug(bundles[0]) && categoryHref(catSlug(bundles[0])!)}
             linkLabel="Ver todos los packs"
           >

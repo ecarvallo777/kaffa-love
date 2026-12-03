@@ -373,7 +373,7 @@ export function CheckoutForm({
               <input type="checkbox" checked={gift} onChange={(e) => setGift(e.target.checked)} className="mt-1 size-4 accent-accent" />
               <span>
                 <span className="block font-medium">Es para regalo</span>
-                <span className="block text-sm text-ink-mute">Sin precios en el paquete y con tu dedicatoria. Sin costo.</span>
+                <span className="block text-sm text-ink-mute">Lo envolvemos para regalo, con tu dedicatoria en una tarjeta y sin precios. Sin costo.</span>
               </span>
             </label>
             {gift && (

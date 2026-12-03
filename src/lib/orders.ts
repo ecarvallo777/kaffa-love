@@ -581,7 +581,7 @@ async function sendStoreOrderAlert(order: OrderWithDetails, late = false) {
   const adminUrl = `${siteUrl()}/admin/pedidos/${order.id}`;
   const gift = await getGift(order.id);
   const giftHtml = gift
-    ? `<p style="background:#eef5f0;padding:10px 12px;border-radius:10px">🎁 <b>Es para regalo:</b> no incluyas precios ni boleta en el paquete.${
+    ? `<p style="background:#eef5f0;padding:10px 12px;border-radius:10px">🎁 <b>Es para regalo:</b> envuélvelo, escribe la dedicatoria en una tarjeta y no incluyas precios ni boleta en el paquete.${
         gift.recibe ? `<br>Va a nombre de: <b>${escapeHtml(gift.recibe)}</b>` : ""
       }${gift.mensaje ? `<br>Dedicatoria: «${escapeHtml(gift.mensaje)}»` : ""}</p>`
     : "";
