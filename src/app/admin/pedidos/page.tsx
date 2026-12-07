@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { clp } from "@/lib/catalog-utils";
 import { ORDER_STATUS, fmtDateTime } from "@/lib/format";
 import { orderLabel } from "@/lib/orders";
+import { getOrderProfits, type OrderProfit, type ProfitOrder } from "@/lib/order-profit";
 import { Empty, PageHeader, StatusPill, Table } from "@/components/admin/ui";
 
 export const metadata = { title: "Pedidos" };
@@ -34,7 +35,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
 
   let query = createAdminClient()
     .from("orders")
-    .select("id, number, channel, status, delivery, total_clp, created_at, customers (name, email)")
+    .select("id, number, channel, status, delivery, total_clp, shipping_clp, shipping_address, created_at, customers (name, email), order_items (product_id, unit_price_clp, quantity)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (STATUS_GROUPS[filter]) query = query.in("status", STATUS_GROUPS[filter]);
@@ -49,6 +50,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
         return `${c?.name} ${c?.email}`.toLowerCase().includes(q.toLowerCase());
       })
     : orders;
+
+  const profits = await getOrderProfits(filtered as unknown as ProfitOrder[]);
 
   const href = (params: Record<string, string>) => {
     const next = new URLSearchParams({ ...(filter && { estado: filter }), ...(channel && { canal: channel }), ...(q && { q }), ...params });
@@ -88,6 +91,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
               <th>Entrega</th>
               <th>Estado</th>
               <th className="text-right">Total</th>
+              <th className="text-right">Utilidad</th>
             </tr>
           </thead>
           <tbody>
@@ -105,6 +109,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
                   <td className="text-ink-soft">{o.delivery === "despacho" ? "Despacho" : o.delivery === "retiro" ? "Retiro" : "Presencial"}</td>
                   <td><StatusPill status={o.status} /></td>
                   <td className="text-right tabular-nums">{clp(o.total_clp)}</td>
+                  <td className="text-right tabular-nums">
+                    <ProfitCell p={profits.get(o.id)} />
+                  </td>
                 </tr>
               );
             })}
@@ -113,7 +120,34 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
       ) : (
         <Empty>No hay pedidos {filter ? `en "${FILTERS.find((f) => f[0] === filter)?.[1]}"` : ""}.</Empty>
       )}
-      <p className="mt-3 text-xs text-ink-mute">Se muestran los últimos 200. Estados: {Object.values(ORDER_STATUS).map((s) => s.label).join(", ")}.</p>
+      <p className="mt-3 text-xs text-ink-mute">
+        Utilidad: productos sin IVA − costo neto − comisión de Mercado Pago − despacho gratis que pagó la tienda (tarifa de Blue Express). No incluye embalaje, publicidad
+        ni los gastos de la jornada de feria. Solo pedidos pagados.
+      </p>
+      <p className="mt-1 text-xs text-ink-mute">Se muestran los últimos 200. Estados: {Object.values(ORDER_STATUS).map((s) => s.label).join(", ")}.</p>
     </>
+  );
+}
+
+function ProfitCell({ p }: { p: OrderProfit | undefined }) {
+  if (!p) return <span className="text-ink-mute">—</span>;
+  const detail = [
+    `Venta neta ${clp(p.net)}`,
+    `Costo ${clp(p.productCost)}`,
+    `Comisión ${clp(p.commission)}`,
+    p.shippingPaid ? `Despacho gratis ${clp(p.shippingPaid)}` : null,
+    p.missingCost ? "Falta el costo de algún producto" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <span title={detail}>
+      <span className={p.profit < 0 ? "text-danger-deep" : ""}>{p.profit < 0 ? `−${clp(-p.profit)}` : clp(p.profit)}</span>
+      {p.missingCost && <span className="text-crema" aria-label="Falta el costo de algún producto"> *</span>}
+      <span className="block text-xs text-ink-mute">
+        {p.margin !== null ? `${Math.round(p.margin * 100)} %` : ""}
+        {p.shippingPaid ? ` · envío ${clp(p.shippingPaid)}` : ""}
+      </span>
+    </span>
   );
 }
