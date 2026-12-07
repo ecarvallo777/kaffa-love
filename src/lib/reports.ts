@@ -31,11 +31,13 @@ const weekdayOf = (d: Date) => new Intl.DateTimeFormat("es-CL", { timeZone: TZ, 
  * (la de Mercado Pago se calcula por venta).
  */
 export const OPEX: Category[] = ["Publicidad", "Software y servicios", "Insumos y empaque", "Transporte", "Comida", "Otros gastos"];
+/** Gastos que son de un canal: la publicidad (Meta) es de la tienda online; el equivalente en feria es el stand (gastos de la jornada) */
+const OPEX_BY_CHANNEL: Record<Channel, Category[]> = { todos: OPEX, online: ["Publicidad"], feria: [] };
 
 export type NetProfit = {
   /** Despacho gratis que pagó la tienda (tarifa de Blue Express) */
   freeShipping: number;
-  /** Gastos del negocio por categoría; vacío al filtrar por canal */
+  /** Gastos del negocio por categoría: todos en «Todo», solo publicidad en «Tienda online», ninguno en «Feria» */
   opex: { category: Category; clp: number }[];
   /** Pagos sin clasificar en el libro de gastos (no se restan) */
   unclassified: number;
@@ -169,8 +171,9 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
   const current = computeProfit({ orders, settings, costOf, expenses: expensesOf(fairIds) });
   const previous = computeProfit({ orders: prevOrders, settings, costOf, expenses: expensesOf(prevFairIds) });
 
-  // Utilidad neta: despacho gratis (por pedido) y, sin filtro de canal, los gastos del negocio del libro de gastos
-  const ledger = channel === "todos" ? await getLedger() : null;
+  // Utilidad neta: despacho gratis (por pedido) y los gastos del negocio del libro de gastos que tocan al canal
+  const opexCats = OPEX_BY_CHANNEL[channel];
+  const ledger = opexCats.length ? await getLedger() : null;
   const netOf = async (os: SaleOrder[], base: ProfitBreakdown, a: Date, b: Date): Promise<NetProfit> => {
     const freeShipping = [...(await getOrderProfits(os as unknown as ProfitOrder[])).values()].reduce((s, p) => s + p.shippingPaid, 0);
     const byCat = new Map<Category, number>();
@@ -178,10 +181,10 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
     for (const e of ledger?.entries ?? []) {
       const t = new Date(e.date).getTime();
       if (t < a.getTime() || t > b.getTime()) continue;
-      if (OPEX.includes(e.category)) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amountClp);
-      else if (e.category === "Por clasificar") unclassified += e.amountClp;
+      if (opexCats.includes(e.category)) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amountClp);
+      else if (channel === "todos" && e.category === "Por clasificar") unclassified += e.amountClp;
     }
-    const opex = OPEX.filter((c) => byCat.has(c)).map((c) => ({ category: c, clp: byCat.get(c)! }));
+    const opex = opexCats.filter((c) => byCat.has(c)).map((c) => ({ category: c, clp: byCat.get(c)! }));
     return { freeShipping, opex, unclassified, profit: base.profit - freeShipping - opex.reduce((s, x) => s + x.clp, 0) };
   };
   const net = {

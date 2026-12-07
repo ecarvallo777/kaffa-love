@@ -66,14 +66,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Tile label="Ventas" value={clp(r.current.gross)} now={r.current.gross} before={r.previous.gross} />
         <Tile
-          label={channel === "todos" ? "Utilidad neta" : "Utilidad de ventas"}
+          label="Utilidad neta"
           value={clp(r.net.current.profit)}
           now={r.net.current.profit}
           before={r.net.previous.profit}
           hint={
             r.missingCost.length
               ? "Aprox.: faltan costos"
-              : `Margen ${pct(r.current.net > 0 ? r.net.current.profit / r.current.net : null)}${channel === "todos" ? " · con publicidad y gastos" : ""}`
+              : `Margen ${pct(r.current.net > 0 ? r.net.current.profit / r.current.net : null)} · ${channel === "todos" ? "con publicidad y gastos" : channel === "online" ? "con publicidad" : "con el stand"}`
           }
         />
         <Tile label="Pedidos y ventas" value={String(r.current.orders)} now={r.current.orders} before={r.previous.orders} />
@@ -123,15 +123,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
               <dt>Utilidad de ventas</dt>
               <dd className="tabular-nums">{money(r.current.profit - r.net.current.freeShipping)}</dd>
             </div>
-            {channel === "todos" &&
-              r.net.current.opex.map((x) => (
+            {r.net.current.opex.map((x) => (
                 <div key={x.category} className="flex justify-between py-2">
                   <dt className="text-ink-soft">{x.category}</dt>
                   <dd className="tabular-nums">− {clp(x.clp)}</dd>
                 </div>
               ))}
             <div className="flex items-baseline justify-between pt-3">
-              <dt className="font-display text-lg">{channel === "todos" ? "Utilidad neta" : "Utilidad"}</dt>
+              <dt className="font-display text-lg">Utilidad neta</dt>
               <dd className={`font-display text-2xl tabular-nums ${r.net.current.profit < 0 ? "text-danger-deep" : "text-leaf"}`}>{money(r.net.current.profit)}</dd>
             </div>
           </dl>
@@ -151,8 +150,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
                   </>
                 )}
               </>
+            ) : channel === "online" ? (
+              "La publicidad (Meta) se carga a la tienda online, desde el libro de gastos de Mercado Pago. Los gastos generales (software, insumos, transporte…) solo se restan en «Todo»."
             ) : (
-              "Al filtrar por canal no se restan los gastos generales del negocio (publicidad, software…): mira «Todo»."
+              "El gasto de la feria es el stand y lo demás de cada jornada («Gastos de ferias»), su equivalente a la publicidad de la tienda. Los gastos generales solo se restan en «Todo»."
             )}
           </p>
         </Card>
