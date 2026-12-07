@@ -12,6 +12,7 @@ import { getPickupLocations } from "@/lib/pickup";
 import { getSettings } from "@/lib/settings";
 import { getProductCosts } from "@/lib/costs";
 import { Card, Empty, PageHeader, Pill, Stat, StatusPill } from "@/components/admin/ui";
+import { F29Banner } from "@/components/admin/f29";
 
 export default async function AdminHome() {
   await connection();
@@ -56,6 +57,7 @@ export default async function AdminHome() {
   return (
     <>
       <PageHeader title="Resumen" description="Cómo va el negocio hoy y qué necesita tu atención." />
+      <F29Banner />
 
       {pendingSetup.length > 0 && (
         <Card title="Antes de vender" className="mb-6 border-crema/50 bg-crema/10">

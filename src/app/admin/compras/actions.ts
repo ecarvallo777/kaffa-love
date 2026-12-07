@@ -6,6 +6,7 @@ import { requireStaff } from "@/lib/auth";
 import type { ActionResult } from "@/components/admin/action-form";
 import { applyPurchase, getPurchase, removePurchase, setPurchaseStatus, syncDriveInvoices, type ApplyLine } from "@/lib/purchases";
 import { studyMarket, studyProduct, STUDY_TYPES } from "@/lib/pricing";
+import { markF29, periodLabel, setPpmPct, syncRcv } from "@/lib/sii";
 
 export async function syncNow(): Promise<ActionResult> {
   await requireStaff(["admin"]);
@@ -88,4 +89,60 @@ export async function suggestExistingProductPrice(input: { productId: string; co
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+/* ---------- SII: Registro de Compras y Ventas y F29 ---------- */
+
+export async function syncSiiNow(): Promise<ActionResult> {
+  await requireStaff(["admin"]);
+  try {
+    const r = await syncRcv();
+    if (!r.configured) return { error: "Falta configurar el certificado digital del SII (SII_CERT_BASE64, SII_CERT_PASSWORD y SII_RUT_EMPRESA)." };
+    refresh();
+    return { ok: `Listo: se leyó el RCV de ${r.periods.map((p) => periodLabel(p)).join(" y ")} (${r.docs} documento(s) de compra).` };
+  } catch (e) {
+    refresh();
+    return { error: `No se pudo leer el SII: ${(e as Error).message}` };
+  }
+}
+
+const money = (v: FormDataEntryValue | null) => {
+  const s = String(v ?? "").replace(/[.$\s]/g, "");
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 0 ? n : NaN;
+};
+
+export async function markF29Presented(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const period = String(form.get("period") ?? "");
+  const presentedAt = String(form.get("presentedAt") ?? "");
+  if (!/^\d{4}-\d{2}$/.test(period)) return { error: "Período no válido." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(presentedAt)) return { error: "Indica la fecha en que se presentó." };
+  const amountClp = money(form.get("amountClp"));
+  const remanenteClp = money(form.get("remanenteClp"));
+  if (Number.isNaN(amountClp) || Number.isNaN(remanenteClp)) return { error: "Los montos deben ser números enteros, sin decimales." };
+  const folio = String(form.get("folio") ?? "").trim() || null;
+  await markF29(period, { presentedAt, folio, amountClp, remanenteClp, by: staff.email, markedAt: new Date().toISOString() });
+  refresh();
+  return { ok: `F29 de ${periodLabel(period)} marcado como presentado.` };
+}
+
+export async function unmarkF29(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  await requireStaff(["admin"]);
+  const period = String(form.get("period") ?? "");
+  if (!/^\d{4}-\d{2}$/.test(period)) return { error: "Período no válido." };
+  await markF29(period, null);
+  refresh();
+  return { ok: `El F29 de ${periodLabel(period)} volvió a pendiente.` };
+}
+
+export async function savePpm(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  await requireStaff(["admin"]);
+  const raw = String(form.get("ppmPct") ?? "").replace(",", ".").replace("%", "").trim();
+  const pct = raw ? Number(raw) : null;
+  if (pct !== null && (!Number.isFinite(pct) || pct < 0 || pct > 10)) return { error: "La tasa de PPM no es válida (ej.: 0,25)." };
+  await setPpmPct(pct);
+  refresh();
+  return { ok: pct === null ? "Tasa de PPM borrada." : `Tasa de PPM: ${String(pct).replace(".", ",")} %.` };
 }

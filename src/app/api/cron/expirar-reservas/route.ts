@@ -11,6 +11,7 @@ import { studyNextPendingPrice } from "@/lib/pricing";
 import { dailyExpenseSync } from "@/lib/expense-daily";
 import { runAdsFollowup } from "@/lib/marketing/ads-followup";
 import { purgeOldAttribution } from "@/lib/privacy-requests";
+import { dailyRcvSync } from "@/lib/sii";
 
 // Leer una factura nueva con Claude puede tomar alrededor de un minuto
 export const maxDuration = 300;
@@ -26,6 +27,7 @@ export const maxDuration = 300;
  *   5b. Publica en Instagram lo programado desde Admin → Marketing (src/lib/marketing/instagram.ts).
  *   7. Estudia el precio de un producto en cola (Admin → Precios).
  *   8. Correo de seguimiento de los anuncios de Meta (día 3, día 7 y cada lunes).
+ *  10. Una vez al día, lee el Registro de Compras y Ventas del SII (src/lib/sii.ts).
  *   9. Borra los datos de atribución de anuncios de más de 30 días (minimización, Ley 21.719).
  *   6. Lee la factura de compra más antigua que aún no se haya leído en Google Drive.
  */
@@ -46,11 +48,12 @@ export async function GET(request: NextRequest) {
   const expenses = await dailyExpenseSync().catch((e) => (console.error("[cron] gastos:", e), null));
   const ads = await runAdsFollowup().catch((e) => (console.error("[cron] anuncios:", e), null));
   const purged = await purgeOldAttribution().catch((e) => (console.error("[cron] atribución:", e), null));
+  const sii = await dailyRcvSync().catch((e) => (console.error("[cron] SII:", e), null));
   const instagram = await publishDueInstagram().catch((e) => (console.error("[cron] instagram:", e), null));
   // Plan de marketing (lunes): tarda 1 a 2 minutos, así que esa pasada no lee facturas
   const marketing = await runWeeklyMarketing().catch((e) => (console.error("[cron] marketing:", e), false));
   const invoices = marketing ? null : await syncDriveInvoices(1).catch((e) => (console.error("[cron] facturas:", e), null));
   // Estudio de precio (Admin → Precios): uno por pasada, solo si esta pasada no usó ya a Claude
   const prices = marketing || (invoices && invoices.read > 0) ? null : await studyNextPendingPrice().catch((e) => (console.error("[cron] precios:", e), null));
-  return NextResponse.json({ ok: true, confirmed, expired, holds, abandonEmails, repurchaseEmails, reviewEmails, fairExpenses, expenses, instagram, ads, purged, marketing, invoices, prices });
+  return NextResponse.json({ ok: true, confirmed, expired, holds, abandonEmails, repurchaseEmails, reviewEmails, fairExpenses, expenses, instagram, ads, purged, sii, marketing, invoices, prices });
 }
