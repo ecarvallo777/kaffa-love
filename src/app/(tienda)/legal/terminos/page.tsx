@@ -47,7 +47,7 @@ export default async function TermsPage() {
       <ul>
         <li><strong>Retiro en persona:</strong> sin costo, en el lugar y horario indicados al comprar. Te avisaremos por correo cuando esté listo.</li>
         <li>
-          <strong>Despacho a domicilio:</strong> realizado por Blue Express. El costo y plazo estimado se muestran en el checkout según tu región.{s.freeShippingFromClp ? ` Es gratis para compras con un subtotal de ${clp(s.freeShippingFromClp)} o más (después de descuentos).` : ""}
+          <strong>Despacho a domicilio:</strong> realizado por Blue Express. El costo y plazo estimado se muestran en el checkout según tu región.{s.freeShippingFromClp ? ` Es gratis en la Región Metropolitana para compras con un subtotal de ${clp(s.freeShippingFromClp)} o más (después de descuentos).` : ""}
           Los plazos se cuentan en días hábiles desde la confirmación del pago.
         </li>
       </ul>

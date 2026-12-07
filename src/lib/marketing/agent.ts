@@ -148,6 +148,7 @@ async function buildContext(week: string) {
         instagram: settings.instagram || null,
         descuento_bienvenida_qr_feria_pct: settings.welcomePct,
         despacho_gratis_desde_clp: settings.freeShippingFromClp,
+        despacho_gratis_solo_en: "Región Metropolitana",
         correo_recompra_dias: settings.repurchaseDays,
       },
       ultimos_7_dias: reportDigest(week7),

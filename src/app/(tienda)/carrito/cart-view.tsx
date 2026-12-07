@@ -185,10 +185,10 @@ function FreeShippingBar({ threshold, subtotal }: { threshold: number; subtotal:
       <p className="text-sm">
         {missing > 0 ? (
           <>
-            Te faltan <strong className="tabular-nums">{clp(missing)}</strong> para el <strong>despacho gratis</strong>.
+            Te faltan <strong className="tabular-nums">{clp(missing)}</strong> para el <strong>despacho gratis en la RM</strong>.
           </>
         ) : (
-          <strong className="text-leaf">¡Tu despacho a domicilio es gratis!</strong>
+          <strong className="text-leaf">¡Tu despacho en la RM es gratis!</strong>
         )}
       </p>
       <div

@@ -133,7 +133,7 @@ export default async function SettingsPage() {
               </p>
             </div>
           )}
-          <Field label="Despacho gratis desde (CLP)" hint="Déjalo vacío para no ofrecer despacho gratis." className="mt-5 max-w-xs">
+          <Field label="Despacho gratis desde (CLP)" hint="Solo para la Región Metropolitana. Déjalo vacío para no ofrecer despacho gratis." className="mt-5 max-w-xs">
             <input name="freeShippingFromClp" defaultValue={s.freeShippingFromClp ?? ""} inputMode="numeric" className={field} />
           </Field>
         </Card>

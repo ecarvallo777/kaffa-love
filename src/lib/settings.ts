@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { downloadText } from "@/lib/config-store";
 import { REGIONES } from "@/lib/chile";
-import { rateFor, ratePrice, type CommuneRate, type ParcelSize, type ShippingBox } from "@/lib/shipping";
+import { freeShippingApplies, rateFor, ratePrice, type CommuneRate, type ParcelSize, type ShippingBox } from "@/lib/shipping";
 
 /*
  * Configuración de la tienda que se edita desde la administración.
@@ -30,7 +30,7 @@ export type Settings = {
   communeRates: CommuneRate[];
   /** Cajas en que se despacha y la talla con que las cobra Blue Express (ver src/lib/shipping.ts) */
   boxes: ShippingBox[];
-  /** Despacho gratis desde este subtotal (null = nunca) */
+  /** Despacho gratis en la RM desde este subtotal (null = nunca). Ver freeShippingApplies */
   freeShippingFromClp: number | null;
   contactEmail: string;
   contactPhone: string;
@@ -164,7 +164,7 @@ export function shippingQuote(settings: Settings, region: string, commune: strin
   const regionRate = settings.shippingRates.find((r) => r.region === region && r.enabled);
   if (!regionRate) return null;
   const rate = rateFor(regionRate, commune, settings.communeRates);
-  const free = settings.freeShippingFromClp !== null && subtotalClp >= settings.freeShippingFromClp;
+  const free = freeShippingApplies(settings.freeShippingFromClp, region, subtotalClp);
   return {
     service: `Despacho a domicilio (${rate.days})`,
     priceClp: free ? 0 : ratePrice(rate, size),

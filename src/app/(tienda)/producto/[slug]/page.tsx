@@ -278,7 +278,7 @@ async function ShippingPerkLoader({ items }: { items: ParcelItem[] }) {
     <Perk
       icon="truck"
       title="Despacho a todo Chile"
-      text={free ? `Gratis sobre ${clp(free)}. Con Blue Express.` : "Con Blue Express."}
+      text={free ? `Gratis en la RM sobre ${clp(free)}. Con Blue Express.` : "Con Blue Express."}
     >
       <ShippingEstimate rates={s.shippingRates.filter((r) => r.enabled)} size={size} freeFromClp={free} className="mt-2" />
     </Perk>

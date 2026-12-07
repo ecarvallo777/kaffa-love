@@ -15,7 +15,7 @@ import { useSyncedCart } from "@/components/use-synced-cart";
 import { placeOrder } from "./actions";
 import { currentSource, track } from "@/lib/track";
 import { metaEvent } from "@/lib/meta-events";
-import { parcelItems, parcelSize, rateFor, ratePrice, type CommuneRate, type ShippingBox } from "@/lib/shipping";
+import { freeShippingApplies, parcelItems, parcelSize, rateFor, ratePrice, type CommuneRate, type ShippingBox } from "@/lib/shipping";
 import { isWelcomeSource, welcomeDiscount, welcomeLabel } from "@/lib/welcome";
 import { readEstimateRegion } from "@/components/shipping-estimate";
 import { christmasCutoff, fmtCutoff } from "@/lib/navidad";
@@ -169,7 +169,9 @@ export function CheckoutForm({
   }, [lines, subtotal]);
   const regionRate = rates.find((r) => r.region === draft.region);
   const rate = regionRate ? rateFor(regionRate, draft.commune, communeRates) : undefined;
-  const freeShipping = !isStaff && freeShippingFromClp !== null && subtotal >= freeShippingFromClp;
+  const freeShipping = !isStaff && freeShippingApplies(freeShippingFromClp, draft.region, subtotal);
+  // Monto alcanzado pero sin elegir la Región Metropolitana: se avisa que el despacho gratis es solo ahí
+  const freeEligible = !isStaff && freeShippingFromClp !== null && subtotal >= freeShippingFromClp;
   // Mismo cálculo que el servidor: la talla de la caja en que caben los productos
   const size = parcelSize(parcelItems(lines, catalog.products, catalog.bundleItems), boxes);
   const ratePriceClp = rate ? ratePrice(rate, size) : null;
@@ -293,7 +295,7 @@ export function CheckoutForm({
               checked={draft.delivery === "despacho"}
               onSelect={() => set("delivery", "despacho")}
               title="Despacho a domicilio"
-              detail={freeShipping ? "Gratis por tu compra" : "Según tu región"}
+              detail={freeShipping ? "Gratis por tu compra" : freeEligible ? "Gratis en la RM" : "Según tu región"}
             />
           </div>
 

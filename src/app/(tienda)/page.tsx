@@ -210,7 +210,7 @@ function ValueStrip({ freeShippingFromClp: free }: { freeShippingFromClp: number
   const items = [
     { t: "Molido a tu medida", d: "En grano, fina, media o gruesa" },
     free
-      ? { t: `Despacho gratis sobre ${clp(free)}`, d: "O retiro sin costo" }
+      ? { t: `Despacho gratis en la RM sobre ${clp(free)}`, d: "O retiro sin costo" }
       : { t: "Retiro sin costo", d: "O despacho a domicilio" },
     { t: "Pago seguro", d: "Con Mercado Pago" },
     { t: "Boleta electrónica", d: "Emitida por Mercado Pago" },

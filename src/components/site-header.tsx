@@ -69,7 +69,7 @@ async function ShippingNotice() {
   if (!free) return <>Despacho a domicilio o <strong className="font-medium">retiro sin costo</strong></>;
   return (
     <>
-      <strong className="font-medium">Despacho gratis</strong> sobre {clp(free)}
+      <strong className="font-medium">Despacho gratis</strong> en la RM sobre {clp(free)}
       <span className="mx-2 text-paper/40">·</span>
       Retiro sin costo
     </>

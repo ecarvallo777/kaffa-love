@@ -13,6 +13,14 @@ import type { ProductType } from "@/lib/catalog-types";
  */
 
 export const VOLUMETRIC_DIVISOR = 4000;
+
+/*
+ * Despacho gratis: solo en la Región Metropolitana (decisión del 07-12-2026: a regiones el envío
+ * se come casi toda la utilidad). El monto mínimo se configura en Admin → Configuración.
+ */
+export const FREE_SHIPPING_REGION = "Metropolitana de Santiago";
+export const freeShippingApplies = (fromClp: number | null, region: string, subtotalClp: number) =>
+  fromClp !== null && region === FREE_SHIPPING_REGION && subtotalClp >= fromClp;
 /** Parte de la caja que se puede llenar con productos (el resto es relleno y holgura) */
 const FILL = 0.85;
 

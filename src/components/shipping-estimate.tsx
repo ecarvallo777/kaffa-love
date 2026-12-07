@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { clp } from "@/lib/catalog-utils";
-import { ratePrice, type ParcelSize } from "@/lib/shipping";
+import { FREE_SHIPPING_REGION, freeShippingApplies, ratePrice, type ParcelSize } from "@/lib/shipping";
 import type { ShippingRate } from "@/lib/settings";
 import { christmasCutoff, fmtCutoff } from "@/lib/navidad";
 
@@ -44,9 +44,11 @@ export function ShippingEstimate({
   }, []);
   if (!rates.length) return null;
 
-  const free = freeFromClp !== null && subtotalClp >= freeFromClp;
   const min = Math.min(...rates.map((r) => ratePrice(r, size)));
   const rate = rates.find((r) => r.region === region);
+  // Despacho gratis solo en la RM: sin región elegida se avisa así
+  const eligible = freeFromClp !== null && subtotalClp >= freeFromClp;
+  const free = freeShippingApplies(freeFromClp, rate?.region ?? "", subtotalClp);
   const choose = (v: string) => {
     setRegion(v);
     try {
@@ -84,8 +86,8 @@ export function ShippingEstimate({
               <b className="font-medium tabular-nums">{clp(ratePrice(rate, size))}</b> <span className="text-ink-soft">· llega en {rate.days}</span>
             </>
           )
-        ) : free ? (
-          <b className="font-medium text-leaf">Despacho gratis a todo Chile</b>
+        ) : eligible && rates.some((r) => r.region === FREE_SHIPPING_REGION) ? (
+          <b className="font-medium text-leaf">Despacho gratis en la Región Metropolitana</b>
         ) : (
           <span className="text-ink-soft">
             Desde <span className="tabular-nums">{clp(min)}</span>
