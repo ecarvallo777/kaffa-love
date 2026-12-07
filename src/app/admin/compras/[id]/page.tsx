@@ -10,8 +10,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { clp } from "@/lib/catalog-utils";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { ActionForm } from "@/components/admin/action-form";
-import { Card, PageHeader, Table, btn } from "@/components/admin/ui";
-import { discardPurchase, retryPurchase } from "../actions";
+import { Card, Field, PageHeader, Table, btn, field } from "@/components/admin/ui";
+import { discardPurchase, markExpense, reopenPurchase, retryPurchase } from "../actions";
+import { CATEGORIES } from "@/lib/expense-ledger";
+import type { Purchase } from "@/lib/purchases";
 import { ReviewForm } from "./review-form";
 
 export const metadata = { title: "Revisar compra" };
@@ -78,6 +80,20 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         </p>
       )}
 
+      {p.status === "gasto" && (
+        <Card title="Registrada como gasto" className="mb-6">
+          <p className="text-sm">
+            Categoría <b>{p.expenseCategory}</b>. No cargó stock ni cambió costos; su pago en Mercado Pago queda en esa categoría del libro de gastos.
+          </p>
+          <ActionForm action={reopenPurchase} className="mt-4">
+            <input type="hidden" name="id" value={p.id} />
+            <button className={btn.secondary}>Volver a revisar</button>
+          </ActionForm>
+        </Card>
+      )}
+
+      {p.status === "pendiente" && p.lines.length > 0 && p.lines.every((l) => !l.productId) && <ExpenseForm p={p} prominent />}
+
       {p.status === "pendiente" ? (
         <>
           <ReviewForm
@@ -85,11 +101,14 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
             products={(products ?? []).map((x) => ({ id: x.id, name: x.name, type: x.type, stock: x.stock, active: x.active, cost: costs[x.id] ?? null, analyzed: studies[x.id]?.status === "listo" }))}
             categories={categories.map((c) => ({ id: c.id, name: parent(c) ? `${parent(c)} › ${c.name}` : c.name }))}
           />
+          {!p.lines.every((l) => !l.productId) && <ExpenseForm p={p} />}
           <ActionForm action={discardPurchase} className="mt-10" confirm="¿Descartar esta factura? No se cargará nada.">
             <input type="hidden" name="id" value={p.id} />
             <button className={btn.danger}>Descartar factura</button>
           </ActionForm>
         </>
+      ) : p.status === "error" ? (
+        <ExpenseForm p={p} />
       ) : (
         p.lines.length > 0 && (
           <Table>
@@ -133,5 +152,37 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         </p>
       )}
     </>
+  );
+}
+
+const EXPENSE_CATEGORIES = CATEGORIES.filter((c) => c !== "Mercadería" && c !== "No es gasto" && c !== "Por clasificar");
+
+/** Para facturas que no son mercadería (publicidad, software, feria…): gasto sin tocar stock ni costos */
+function ExpenseForm({ p, prominent = false }: { p: Purchase; prominent?: boolean }) {
+  return (
+    <Card title={prominent ? "Esta factura no trae productos del catálogo" : "¿No es mercadería?"} className={`${prominent ? "mb-6 border-crema/60 bg-crema/10" : "mt-10"}`}>
+      <p className="text-sm text-ink-soft">
+        {prominent
+          ? "Si es un gasto (publicidad, software, feria, insumos…), regístrala así: no se crean productos ni cambia el stock. Si sí es mercadería, revisa las líneas abajo."
+          : "Si es un gasto y no mercadería, regístrala así: no se crean productos ni cambia el stock."}{" "}
+        Se recordará para las próximas facturas de {p.supplier || "este proveedor"}.
+      </p>
+      <ActionForm action={markExpense} className="mt-4 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="id" value={p.id} />
+        <Field label="Categoría del gasto" className="w-64">
+          <select name="category" required defaultValue="" className={field}>
+            <option value="" disabled>
+              Elige…
+            </option>
+            {EXPENSE_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <button className={`${prominent ? btn.primary : btn.secondary} mb-0.5`}>Registrar como gasto</button>
+      </ActionForm>
+    </Card>
   );
 }

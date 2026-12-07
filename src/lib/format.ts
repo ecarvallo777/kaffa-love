@@ -98,6 +98,7 @@ export const EVENT_LABELS: Record<string, string> = {
   compra_cargada: "Compra cargada",
   factura_leida: "Factura de compra leída",
   compra_registrada: "Compra registrada desde factura",
+  compra_gasto: "Factura registrada como gasto",
   producto_creado: "Producto creado",
   producto_editado: "Producto editado",
   receta_creada: "Receta creada",

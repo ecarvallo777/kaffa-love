@@ -1,7 +1,7 @@
 import "server-only";
 import { readConfigJson, writeConfigJson } from "@/lib/config-store";
 import { getMpExpenses, merchantKey, mpExpensesEnabled } from "@/lib/fair-mp-expenses";
-import { getPurchases } from "@/lib/purchases";
+import { getPurchases, type Purchase } from "@/lib/purchases";
 
 /*
  * Libro de gastos: todo lo que sale de la cuenta de Mercado Pago (la única cuenta del negocio).
@@ -211,18 +211,34 @@ export function classify(
     if (f.status === "no_gasto") return set("No es gasto", "feria", { sessionId: f.sessionId });
     // "mercadería" en la feria: se busca su factura igual que el resto
   }
-  // 2. Factura de Compras
-  if (e.purchaseId) return set("Mercadería", "factura");
+  // 2. Factura de Compras: mercadería, o la categoría con que se registró como gasto
+  const categoryOf = (p: Purchase | undefined): Category =>
+    p?.status === "gasto" && (CATEGORIES as readonly string[]).includes(p.expenseCategory ?? "") ? (p.expenseCategory as Category) : "Mercadería";
+  if (e.purchaseId) return set(categoryOf(ctx.purchases.find((p) => p.id === e.purchaseId)), "factura");
   const match = matchPurchase(e.amountClp, e.date, ctx.purchases, ctx.usedPurchases);
   if (match) {
     ctx.usedPurchases.add(match.id);
-    return set("Mercadería", "factura", { purchaseId: match.id });
+    return set(categoryOf(match), "factura", { purchaseId: match.id });
   }
   if (ctx.fair?.status === "mercaderia") return set("Mercadería", "feria", { sessionId: ctx.fair.sessionId });
   // 3. Reglas
   const rule = byRule(e.detail, ctx.rules);
   if (rule) return set(rule, "regla");
   if (e.origin !== "pendiente") set("Por clasificar", "pendiente");
+}
+
+/** Al registrar una factura como gasto (o volverla a revisar), sus pagos ligados toman la nueva categoría al tiro */
+export async function relabelPurchaseEntries(purchaseId: string, category: Category) {
+  const store = await getLedger();
+  let changed = 0;
+  for (const e of store.entries)
+    if (e.purchaseId === purchaseId && e.origin === "factura" && e.category !== category) {
+      e.category = category;
+      e.updatedAt = new Date().toISOString();
+      changed++;
+    }
+  if (changed) await saveLedger(store);
+  return changed;
 }
 
 /** Clasificación manual; con `remember`, se aplica a los demás pagos de ese comercio que no se clasificaron a mano */

@@ -51,6 +51,9 @@ export type RcvMonth = {
   syncedAt: string;
 };
 
+/** Mercadería: se sube a Compras (stock y costo). Gasto: no se sube; queda en su categoría del libro de gastos */
+export type DocKind = { kind: "mercaderia" } | { kind: "gasto"; category: string };
+
 export type F29Mark = {
   presentedAt: string;
   folio: string | null;
@@ -66,6 +69,8 @@ type Store = {
   f29: Record<string, F29Mark>;
   /** Tasa de PPM (% sobre las ventas netas), la que indica el SII o el contador */
   ppmPct?: number | null;
+  /** Qué es cada factura del RCV: por proveedor ("rut:<rut sin dv>") o por documento ("doc:<rut>|<tipo>|<folio>") */
+  kinds?: Record<string, DocKind>;
   syncedAt: string | null;
   lastError: string | null;
 };
@@ -345,4 +350,45 @@ export function f29Summary(period: string, store: Store) {
     ppm,
     total: ivaAPagar + (ppm ?? 0),
   };
+}
+
+/* ---------- Mercadería o gasto ---------- */
+
+/** Proveedores conocidos que nunca son mercadería */
+const DEFAULT_KINDS: Record<string, DocKind> = {
+  // Mercado Pago Operadora: factura las comisiones
+  "76516950": { kind: "gasto", category: "Comisiones y bancos" },
+};
+
+export const docKey = (d: Pick<RcvDoc, "rut" | "tipo" | "folio">) => `doc:${rutBody(d.rut)}|${d.tipo}|${d.folio}`;
+
+/** Lo decidido para la factura, para su proveedor, o el valor conocido; null si falta clasificarla */
+export function kindFor(d: Pick<RcvDoc, "rut" | "tipo" | "folio">, store: Store): { kind: DocKind; source: "documento" | "proveedor" | "conocido" } | null {
+  const k = store.kinds ?? {};
+  const doc = k[docKey(d)];
+  if (doc) return { kind: doc, source: "documento" };
+  const sup = k[`rut:${rutBody(d.rut)}`];
+  if (sup) return { kind: sup, source: "proveedor" };
+  const def = DEFAULT_KINDS[rutBody(d.rut)];
+  return def ? { kind: def, source: "conocido" } : null;
+}
+
+/** Guarda qué es una factura; con `remember`, vale para todas las de ese proveedor (y se borra la excepción del documento) */
+export async function setDocKind(d: Pick<RcvDoc, "rut" | "tipo" | "folio">, kind: DocKind, remember: boolean) {
+  const store = await getSiiStore();
+  store.kinds ??= {};
+  if (remember) {
+    store.kinds[`rut:${rutBody(d.rut)}`] = kind;
+    delete store.kinds[docKey(d)];
+  } else store.kinds[docKey(d)] = kind;
+  await writeConfigJson(STORE, store);
+}
+
+/** Recuerda el tipo de un proveedor (al registrar una factura de Compras como gasto o al aplicarla como mercadería) */
+export async function rememberSupplierKind(rut: string | null | undefined, kind: DocKind) {
+  if (!rutBody(rut)) return;
+  const store = await getSiiStore();
+  store.kinds ??= {};
+  store.kinds[`rut:${rutBody(rut)}`] = kind;
+  await writeConfigJson(STORE, store);
 }

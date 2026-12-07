@@ -10,7 +10,9 @@ import { F29_PILL } from "@/components/admin/f29";
 import { getTaxMonth, taxPeriods } from "@/lib/tax-month";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Empty, Field, PageHeader, Pill, Stat, Table, btn, field } from "@/components/admin/ui";
-import { markF29Presented, savePpm, syncNow, syncSiiNow, unmarkF29 } from "./actions";
+import { classifySiiDoc, markF29Presented, savePpm, syncNow, syncSiiNow, unmarkF29 } from "./actions";
+import { CATEGORIES } from "@/lib/expense-ledger";
+import type { SiiMatch } from "@/lib/tax-month";
 
 const usd = (n: number) => `USD ${n.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: n < 0.1 ? 3 : 2 })}`;
 
@@ -23,7 +25,11 @@ const STATUS = {
   aplicada: { label: "Aplicada", tone: "ok" },
   descartada: { label: "Descartada", tone: "neutral" },
   error: { label: "No se pudo leer", tone: "bad" },
+  gasto: { label: "Gasto", tone: "neutral" },
 } as const;
+
+/** Categorías de gasto para una factura que no es mercadería */
+const EXPENSE_CATEGORIES = CATEGORIES.filter((c) => c !== "Mercadería" && c !== "No es gasto" && c !== "Por clasificar");
 
 
 const todayChile = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
@@ -238,11 +244,13 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
                 <th>Fecha</th>
                 <th className="text-right">Neto</th>
                 <th className="text-right">IVA</th>
-                <th>En Compras</th>
+                <th>Qué es</th>
               </tr>
             </thead>
             <tbody>
-              {tax.sii.map(({ doc, purchase, netDiff }) => (
+              {tax.sii.map((m) => {
+                const { doc } = m;
+                return (
                 <tr key={`${doc.rut}-${doc.tipo}-${doc.folio}`}>
                   <td>
                     <span className="font-medium">{doc.razonSocial}</span>
@@ -255,25 +263,18 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
                   <td className="text-right tabular-nums">{clp(doc.neto)}</td>
                   <td className="text-right tabular-nums">{clp(doc.iva)}</td>
                   <td>
-                    {!purchase ? (
-                      <Pill tone="wait">Falta subirla</Pill>
-                    ) : netDiff !== null ? (
-                      <Link href={`/admin/compras/${encodeURIComponent(purchase.id)}`}>
-                        <Pill tone="bad">Neto distinto ({netDiff > 0 ? "+" : ""}{clp(netDiff)})</Pill>
-                      </Link>
-                    ) : (
-                      <Link href={`/admin/compras/${encodeURIComponent(purchase.id)}`}>
-                        <Pill tone="ok">✓ {STATUS[purchase.status].label}</Pill>
-                      </Link>
-                    )}
+                    <DocKindCell m={m} />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </Table>
         )}
-        {tax.sii.some((m) => !m.purchase) && (
-          <p className="mt-3 text-xs text-ink-mute">«Falta subirla»: está en el SII pero no en Compras. Sube el PDF a la carpeta de Drive para registrar su costo y stock (si es mercadería).</p>
+        {tax.sii.some((m) => !m.kind || (m.kind.kind === "mercaderia" && !m.purchase)) && (
+          <p className="mt-3 text-xs text-ink-mute">
+            «Por clasificar»: indica si es mercadería o un gasto (se recuerda por proveedor). «Falta subirla»: es mercadería y no está en Compras; sube el PDF a la carpeta de Drive para registrar su costo y stock. Los gastos no se suben: su IVA ya cuenta como crédito por estar en el SII.
+          </p>
         )}
         {tax.pendientes.length > 0 && (
           <div className="mt-4 rounded-xl bg-crema/15 p-3 text-sm">
@@ -387,7 +388,7 @@ function PurchaseTable({ purchases, notInSii }: { purchases: Purchase[]; notInSi
               <td>{p.date ? fmtDate(`${p.date}T12:00:00`) : fmtDateTime(p.detectedAt)}</td>
               <td className="text-right tabular-nums">{p.netTotalClp !== null ? clp(p.netTotalClp) : "—"}</td>
               <td className="space-x-1">
-                <Pill tone={s.tone}>{s.label}</Pill>
+                <Pill tone={s.tone}>{p.status === "gasto" && p.expenseCategory ? `Gasto · ${p.expenseCategory}` : s.label}</Pill>
                 {notInSii.has(p.id) && <Pill tone="neutral">No está en el SII</Pill>}
               </td>
               <td className="text-right">
@@ -400,5 +401,56 @@ function PurchaseTable({ purchases, notInSii }: { purchases: Purchase[]; notInSi
         })}
       </tbody>
     </Table>
+  );
+}
+
+/** Estado de una factura del SII y el formulario para decir si es mercadería o gasto */
+function DocKindCell({ m }: { m: SiiMatch }) {
+  const { doc, purchase, netDiff, kind } = m;
+  const href = purchase ? `/admin/compras/${encodeURIComponent(purchase.id)}` : null;
+  const pill = !kind ? (
+    <Pill tone="info">Por clasificar</Pill>
+  ) : kind.kind === "gasto" ? (
+    <Pill tone="neutral">Gasto · {kind.category}</Pill>
+  ) : !purchase ? (
+    <Pill tone="wait">Falta subirla</Pill>
+  ) : netDiff !== null ? (
+    <Pill tone="bad">
+      Neto distinto ({netDiff > 0 ? "+" : ""}
+      {clp(netDiff)})
+    </Pill>
+  ) : (
+    <Pill tone="ok">✓ Mercadería · {STATUS[purchase.status].label}</Pill>
+  );
+  const current = !kind ? "" : kind.kind === "mercaderia" ? "mercaderia" : `gasto:${kind.category}`;
+  return (
+    <div className="min-w-40">
+      {href ? <Link href={href}>{pill}</Link> : pill}
+      <details className="mt-1 text-xs" open={!kind}>
+        <summary className="cursor-pointer text-ink-mute">{kind ? "Cambiar" : "Clasificar"}</summary>
+        <ActionForm action={classifySiiDoc} className="mt-2 space-y-2">
+          <input type="hidden" name="rut" value={doc.rut} />
+          <input type="hidden" name="tipo" value={doc.tipo} />
+          <input type="hidden" name="folio" value={doc.folio} />
+          <select name="kind" defaultValue={current} required aria-label={`Qué es la factura ${doc.folio} de ${doc.razonSocial}`} className="h-9 w-full rounded-lg border border-line bg-white px-2 text-sm">
+            <option value="" disabled>
+              Elige…
+            </option>
+            <option value="mercaderia">Mercadería (va a Compras)</option>
+            <optgroup label="Gasto">
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c} value={`gasto:${c}`}>
+                  {c}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" name="remember" value="1" defaultChecked /> Todas las de este proveedor
+          </label>
+          <button className="h-8 rounded-full border border-line bg-white px-3 text-xs font-medium hover:border-ink">Guardar</button>
+        </ActionForm>
+      </details>
+    </div>
   );
 }

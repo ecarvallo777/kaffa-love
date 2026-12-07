@@ -1,7 +1,7 @@
 import "server-only";
 import { getPurchases, type Purchase } from "@/lib/purchases";
 import { getLedger, monthOf } from "@/lib/expense-ledger";
-import { getSiiStore, rutBody, type RcvDoc } from "@/lib/sii";
+import { getSiiStore, kindFor, rutBody, type DocKind, type RcvDoc } from "@/lib/sii";
 
 /*
  * Un mes tributario en Admin → Compras: cruza las facturas del RCV del SII con las de Compras
@@ -15,7 +15,14 @@ const keyOf = (rut: string | null | undefined, folio: string | null | undefined)
   return r && f ? `${r}|${f}` : null;
 };
 
-export type SiiMatch = { doc: RcvDoc; purchase: Purchase | null; netDiff: number | null };
+export type SiiMatch = {
+  doc: RcvDoc;
+  purchase: Purchase | null;
+  netDiff: number | null;
+  /** null = falta decidir si es mercadería o gasto */
+  kind: DocKind | null;
+  kindSource: "documento" | "proveedor" | "conocido" | "compras" | null;
+};
 
 export async function getTaxMonth(period: string) {
   const [store, purchases, ledger] = await Promise.all([getSiiStore(), getPurchases(), getLedger()]);
@@ -42,10 +49,29 @@ export async function getTaxMonth(period: string) {
   const byFolioAndNet = (doc: RcvDoc) =>
     live.find((p) => folioOf(p.folio) === folioOf(doc.folio) && p.netTotalClp !== null && Math.abs(p.netTotalClp - doc.neto) <= 2) ?? null;
 
+  // Lo que ya se hizo con otras facturas del mismo proveedor en Compras (la más reciente manda)
+  const bySupplier = new Map<string, DocKind>();
+  for (const p of [...live].sort((a, b) => (a.appliedAt ?? "").localeCompare(b.appliedAt ?? ""))) {
+    const r = rutBody(p.supplierRut);
+    if (!r) continue;
+    if (p.status === "aplicada") bySupplier.set(r, { kind: "mercaderia" });
+    else if (p.status === "gasto") bySupplier.set(r, { kind: "gasto", category: p.expenseCategory ?? "Otros gastos" });
+  }
+
   const sii: SiiMatch[] = (month?.compras ?? []).map((doc) => {
     const purchase = byKey.get(keyOf(doc.rut, doc.folio)!) ?? byFolioAndNet(doc);
     const netDiff = purchase?.netTotalClp != null ? purchase.netTotalClp - doc.neto : null;
-    return { doc, purchase, netDiff: netDiff !== null && Math.abs(netDiff) > 2 ? netDiff : null };
+    // Lo decidido manda; si no, lo que dice la factura de Compras (aplicada = mercadería, gasto = su categoría)
+    const decided = kindFor(doc, store);
+    const fromPurchase: DocKind | null =
+      purchase?.status === "gasto" ? { kind: "gasto", category: purchase.expenseCategory ?? "Otros gastos" } : purchase && purchase.status !== "error" ? { kind: "mercaderia" } : null;
+    return {
+      doc,
+      purchase,
+      netDiff: netDiff !== null && Math.abs(netDiff) > 2 ? netDiff : null,
+      kind: decided?.kind ?? fromPurchase ?? bySupplier.get(rutBody(doc.rut)) ?? null,
+      kindSource: decided?.source ?? (fromPurchase || bySupplier.has(rutBody(doc.rut)) ? "compras" : null),
+    };
   });
 
   const inPeriod = (p: Purchase) => {

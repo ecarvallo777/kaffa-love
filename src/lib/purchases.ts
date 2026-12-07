@@ -63,7 +63,10 @@ export type Purchase = {
   usage?: ReadUsage;
   fileName: string;
   fileUrl: string | null;
-  status: "pendiente" | "aplicada" | "descartada" | "error";
+  /** gasto: factura que no es mercadería (publicidad, software…): no toca stock ni costos */
+  status: "pendiente" | "aplicada" | "descartada" | "error" | "gasto";
+  /** Categoría del libro de gastos, si se registró como gasto */
+  expenseCategory?: string;
   error?: string;
   supplier: string;
   supplierRut: string | null;
@@ -524,5 +527,22 @@ export async function setPurchaseStatus(id: string, status: "descartada" | "pend
   if (!p) throw new Error("No se encontró la factura.");
   if (p.status === "aplicada") throw new Error("Una factura aplicada no se puede cambiar.");
   p.status = status;
+  delete p.expenseCategory;
+  delete p.appliedAt;
+  delete p.appliedBy;
   await savePurchase(p);
+}
+
+/** Factura que no es mercadería: queda registrada como gasto con su categoría, sin tocar stock ni costos */
+export async function markPurchaseExpense(id: string, category: string, staffEmail: string) {
+  const p = await getPurchase(id);
+  if (!p) throw new Error("No se encontró la factura.");
+  if (p.status === "aplicada") throw new Error("Esta factura ya cargó stock o costos: no se puede pasar a gasto.");
+  p.status = "gasto";
+  p.expenseCategory = category;
+  p.appliedAt = new Date().toISOString();
+  p.appliedBy = staffEmail;
+  await savePurchase(p);
+  await logEvent("compra_gasto", "purchase", null, { proveedor: p.supplier, folio: p.folio, categoria: category });
+  return p;
 }
