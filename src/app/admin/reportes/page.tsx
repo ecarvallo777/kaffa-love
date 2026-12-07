@@ -11,8 +11,9 @@ import { SERIES_COLORS } from "@/lib/chart-colors";
 
 export const metadata = { title: "Reportes" };
 
-const PERIOD_LABEL: Record<PeriodKey, string> = { "7d": "7 días", "30d": "30 días", "90d": "90 días", "12m": "12 meses" };
+const PERIOD_LABEL: Record<PeriodKey, string> = { mes: "Este mes", mes_ant: "Mes anterior", "7d": "7 días", "30d": "30 días", "90d": "90 días", "12m": "12 meses" };
 const CHANNEL_LABEL: Record<Channel, string> = { todos: "Todo", online: "Tienda online", feria: "Feria" };
+const money = (n: number) => (n < 0 ? `− ${clp(-n)}` : clp(n));
 const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)} %`);
 
 export default async function ReportsPage({ searchParams }: PageProps<"/admin/reportes">) {
@@ -27,7 +28,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
 
   return (
     <>
-      <PageHeader title="Reportes" description={`Del ${fmtDate(r.from)} al ${fmtDate(r.to)}, comparado con el período anterior de igual duración.`} />
+      <PageHeader
+        title="Reportes"
+        description={`Del ${fmtDate(r.from)} al ${fmtDate(r.to)}, comparado con ${period === "mes" ? "el mismo tramo del mes anterior" : period === "mes_ant" ? "el mes previo" : "el período anterior de igual duración"}.`}
+      />
 
       {/* Filtros: una fila arriba de todo */}
       <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -61,7 +65,17 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
       {/* Indicadores */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Tile label="Ventas" value={clp(r.current.gross)} now={r.current.gross} before={r.previous.gross} />
-        <Tile label="Utilidad real" value={clp(r.current.profit)} now={r.current.profit} before={r.previous.profit} hint={r.missingCost.length ? "Margen aprox.: faltan costos" : `Margen ${pct(r.current.margin)}`} />
+        <Tile
+          label={channel === "todos" ? "Utilidad neta" : "Utilidad de ventas"}
+          value={clp(r.net.current.profit)}
+          now={r.net.current.profit}
+          before={r.net.previous.profit}
+          hint={
+            r.missingCost.length
+              ? "Aprox.: faltan costos"
+              : `Margen ${pct(r.current.net > 0 ? r.net.current.profit / r.current.net : null)}${channel === "todos" ? " · con publicidad y gastos" : ""}`
+          }
+        />
         <Tile label="Pedidos y ventas" value={String(r.current.orders)} now={r.current.orders} before={r.previous.orders} />
         <Tile label="Ticket promedio" value={clp(r.avgTicket)} now={r.avgTicket} before={r.prevAvgTicket} />
         <Tile label="Unidades vendidas" value={String(r.current.units)} now={r.current.units} before={r.previous.units} />
@@ -97,6 +111,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
                 ["Costo de productos", -r.current.productCost],
                 ["Comisión Mercado Pago", -r.current.commission],
                 ["Gastos de ferias", -r.current.expenses],
+                ...(r.net.current.freeShipping ? [["Despacho gratis que pagó la tienda", -r.net.current.freeShipping]] : []),
               ] as [string, number][]
             ).map(([l, v]) => (
               <div key={l} className="flex justify-between py-2">
@@ -104,11 +119,42 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
                 <dd className="tabular-nums">{v < 0 ? `− ${clp(-v)}` : clp(Math.abs(v))}</dd>
               </div>
             ))}
+            <div className="flex justify-between py-2 font-medium">
+              <dt>Utilidad de ventas</dt>
+              <dd className="tabular-nums">{money(r.current.profit - r.net.current.freeShipping)}</dd>
+            </div>
+            {channel === "todos" &&
+              r.net.current.opex.map((x) => (
+                <div key={x.category} className="flex justify-between py-2">
+                  <dt className="text-ink-soft">{x.category}</dt>
+                  <dd className="tabular-nums">− {clp(x.clp)}</dd>
+                </div>
+              ))}
             <div className="flex items-baseline justify-between pt-3">
-              <dt className="font-display text-lg">Utilidad</dt>
-              <dd className={`font-display text-2xl tabular-nums ${r.current.profit < 0 ? "text-danger-deep" : "text-leaf"}`}>{clp(r.current.profit)}</dd>
+              <dt className="font-display text-lg">{channel === "todos" ? "Utilidad neta" : "Utilidad"}</dt>
+              <dd className={`font-display text-2xl tabular-nums ${r.net.current.profit < 0 ? "text-danger-deep" : "text-leaf"}`}>{money(r.net.current.profit)}</dd>
             </div>
           </dl>
+          <p className="mt-3 text-xs text-ink-mute">
+            {channel === "todos" ? (
+              <>
+                Los gastos del negocio salen del libro de gastos de Mercado Pago (con IVA), desde el {fmtDate(r.net.ledgerFrom)}. No se restan Mercadería (ya está en el costo), Feria, Envíos ni
+                Comisiones, que se calculan arriba.
+                {r.net.current.unclassified > 0 && (
+                  <>
+                    {" "}
+                    Hay <b>{clp(r.net.current.unclassified)}</b> en pagos sin clasificar que no se restaron: clasifícalos en{" "}
+                    <Link href="/admin/gastos" className="underline">
+                      Gastos
+                    </Link>
+                    .
+                  </>
+                )}
+              </>
+            ) : (
+              "Al filtrar por canal no se restan los gastos generales del negocio (publicidad, software…): mira «Todo»."
+            )}
+          </p>
         </Card>
       </div>
 

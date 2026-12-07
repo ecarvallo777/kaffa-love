@@ -5,6 +5,9 @@ import { getSettings } from "@/lib/settings";
 import { computeProfit, getPaidOrders, getStaffOrderIds, makeCostResolver, type ProfitBreakdown, type SaleOrder } from "@/lib/profit";
 import { getFairProfits } from "@/lib/fair-profit";
 import type { Grind } from "@/lib/catalog-types";
+import { getOrderProfits, type ProfitOrder } from "@/lib/order-profit";
+import { getLedger, LEDGER_START, type Category } from "@/lib/expense-ledger";
+import { startOfMonthChile } from "@/lib/format";
 
 /*
  * Datos del dashboard de ventas (tienda online y feria) para un período,
@@ -13,12 +16,49 @@ import type { Grind } from "@/lib/catalog-types";
 
 const TZ = "America/Santiago";
 export type Channel = "todos" | "online" | "feria";
-export const PERIODS = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
+/** Días de cada período; "mes" y "mes_ant" son meses calendario (el número solo define la escala del gráfico) */
+export const PERIODS = { mes: 31, mes_ant: 31, "7d": 7, "30d": 30, "90d": 90, "12m": 365 } as const;
 export type PeriodKey = keyof typeof PERIODS;
 
 const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const hourOf = (d: Date) => Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(d));
 const weekdayOf = (d: Date) => new Intl.DateTimeFormat("es-CL", { timeZone: TZ, weekday: "short" }).format(d);
+
+/*
+ * Gastos del negocio que se restan para la utilidad neta (del libro de gastos de Mercado Pago, con IVA).
+ * Quedan fuera, para no contarlos dos veces: Mercadería (ya está en el costo de los productos), Feria (gastos
+ * de cada jornada), Envíos (el despacho cobrado se traspasa y el gratis se calcula por pedido) y Comisiones
+ * (la de Mercado Pago se calcula por venta).
+ */
+export const OPEX: Category[] = ["Publicidad", "Software y servicios", "Insumos y empaque", "Transporte", "Comida", "Otros gastos"];
+
+export type NetProfit = {
+  /** Despacho gratis que pagó la tienda (tarifa de Blue Express) */
+  freeShipping: number;
+  /** Gastos del negocio por categoría; vacío al filtrar por canal */
+  opex: { category: Category; clp: number }[];
+  /** Pagos sin clasificar en el libro de gastos (no se restan) */
+  unclassified: number;
+  profit: number;
+};
+
+/** Rango del período: fijo hacia atrás o mes calendario; el anterior es el mismo tramo del mes previo */
+function rangeOf(period: PeriodKey, now: Date) {
+  const monthStart = (d: Date) => new Date(startOfMonthChile(d));
+  if (period === "mes") {
+    const from = monthStart(now);
+    const prevFrom = monthStart(new Date(from.getTime() - 86400_000));
+    return { from, to: now, prevFrom, prevTo: new Date(Math.min(prevFrom.getTime() + (now.getTime() - from.getTime()), from.getTime())) };
+  }
+  if (period === "mes_ant") {
+    const to = monthStart(now);
+    const from = monthStart(new Date(to.getTime() - 86400_000));
+    const prevFrom = monthStart(new Date(from.getTime() - 86400_000));
+    return { from, to: new Date(to.getTime() - 1), prevFrom, prevTo: new Date(from.getTime() - 1) };
+  }
+  const from = new Date(now.getTime() - PERIODS[period] * 86400_000);
+  return { from, to: now, prevFrom: new Date(from.getTime() - PERIODS[period] * 86400_000), prevTo: from };
+}
 
 export type Bucket = { key: string; label: string; online: number; feria: number };
 
@@ -30,6 +70,8 @@ export type Report = {
   channel: Channel;
   current: ProfitBreakdown;
   previous: ProfitBreakdown;
+  /** Utilidad neta: la de ventas menos el despacho gratis y los gastos del negocio */
+  net: { current: NetProfit; previous: NetProfit; ledgerFrom: string };
   avgTicket: number;
   prevAvgTicket: number;
   series: Bucket[];
@@ -93,19 +135,17 @@ async function getEvents(types: string[], fromIso: string, toIso: string) {
 
 export async function getReport(period: PeriodKey, channel: Channel): Promise<Report> {
   const days = PERIODS[period];
-  const now = new Date();
-  const from = new Date(now.getTime() - days * 86400_000);
-  const prevFrom = new Date(from.getTime() - days * 86400_000);
+  const { from, to: now, prevFrom, prevTo } = rangeOf(period, new Date());
   const db = createAdminClient();
 
   const [all, prevAll, costs, settings, { data: bundleItems }, { data: createdOrders }, { data: payStarts }, events] = await Promise.all([
     getPaidOrders(from.toISOString(), now.toISOString()),
-    getPaidOrders(prevFrom.toISOString(), from.toISOString()),
+    getPaidOrders(prevFrom.toISOString(), prevTo.toISOString()),
     getProductCosts(),
     getSettings(),
     db.from("bundle_items").select("bundle_id, product_id, quantity"),
     db.from("orders").select("id, status").eq("channel", "online").gte("created_at", from.toISOString()).lte("created_at", now.toISOString()),
-    db.from("events").select("entity_id").eq("type", "pago_iniciado").gte("created_at", from.toISOString()),
+    db.from("events").select("entity_id").eq("type", "pago_iniciado").gte("created_at", from.toISOString()).lte("created_at", now.toISOString()),
     getEvents(
       ["vista_producto", "agrego_carrito", "inicio_checkout", "recupero_carrito", "correo_abandono", "correo_recompra"],
       from.toISOString(),
@@ -128,6 +168,27 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
 
   const current = computeProfit({ orders, settings, costOf, expenses: expensesOf(fairIds) });
   const previous = computeProfit({ orders: prevOrders, settings, costOf, expenses: expensesOf(prevFairIds) });
+
+  // Utilidad neta: despacho gratis (por pedido) y, sin filtro de canal, los gastos del negocio del libro de gastos
+  const ledger = channel === "todos" ? await getLedger() : null;
+  const netOf = async (os: SaleOrder[], base: ProfitBreakdown, a: Date, b: Date): Promise<NetProfit> => {
+    const freeShipping = [...(await getOrderProfits(os as unknown as ProfitOrder[])).values()].reduce((s, p) => s + p.shippingPaid, 0);
+    const byCat = new Map<Category, number>();
+    let unclassified = 0;
+    for (const e of ledger?.entries ?? []) {
+      const t = new Date(e.date).getTime();
+      if (t < a.getTime() || t > b.getTime()) continue;
+      if (OPEX.includes(e.category)) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amountClp);
+      else if (e.category === "Por clasificar") unclassified += e.amountClp;
+    }
+    const opex = OPEX.filter((c) => byCat.has(c)).map((c) => ({ category: c, clp: byCat.get(c)! }));
+    return { freeShipping, opex, unclassified, profit: base.profit - freeShipping - opex.reduce((s, x) => s + x.clp, 0) };
+  };
+  const net = {
+    current: await netOf(orders, current, from, now),
+    previous: await netOf(prevOrders, previous, prevFrom, prevTo),
+    ledgerFrom: LEDGER_START,
+  };
 
   // Serie en el tiempo
   const bucketUnit: Report["bucketUnit"] = days <= 31 ? "día" : days <= 120 ? "semana" : "mes";
@@ -319,6 +380,7 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
     channel,
     current,
     previous,
+    net,
     avgTicket: current.orders ? Math.round(current.gross / current.orders) : 0,
     prevAvgTicket: previous.orders ? Math.round(previous.gross / previous.orders) : 0,
     series: [...series.values()].sort((a, b) => a.key.localeCompare(b.key)),
