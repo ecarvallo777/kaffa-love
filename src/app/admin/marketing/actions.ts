@@ -282,7 +282,11 @@ export async function setAdsCampaignAction(_prev: ActionResult, form: FormData):
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return { error: "Elige la fecha de inicio." };
   if (!budget || budget < 1000) return { error: "Escribe el presupuesto diario en pesos." };
   const spendRaw = String(form.get("actualSpend") ?? "").replace(/\D/g, "");
-  await setAdsCampaign(start, budget, spendRaw ? Number(spendRaw) : null);
+  try {
+    await setAdsCampaign(start, budget, spendRaw ? Number(spendRaw) : null);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
   refresh();
   return { ok: "Listo: te llegará el seguimiento por correo el día 3, el día 7 y cada lunes." };
 }

@@ -1,5 +1,5 @@
 import { siteUrl } from "@/lib/env";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Field, btn, field } from "@/components/admin/ui";
 import { connectMetaPixelAction, disconnectMetaPixelAction, setAdsCampaignAction, stopAdsCampaignAction, testMetaPixelAction } from "./actions";
@@ -96,6 +96,13 @@ export function MetaPixelSection({ config, campaign, stats }: { config: Config; 
           </Field>
           <button className={btn.secondary}>{campaign ? "Guardar" : "Activar seguimiento"}</button>
         </ActionForm>
+        {campaign && (campaign.spendLog ?? (campaign.actualSpend ? [campaign.actualSpend] : [])).length > 0 && (
+          <p className="mt-2 text-xs text-ink-mute" data-testid="registros-gasto">
+            Registros del gasto real (acumulado):{" "}
+            {(campaign.spendLog ?? [campaign.actualSpend!]).map((r) => `${fmtDate(r.asOf)} ${clp(r.clp)}`).join(" · ")}. En Reportes, cada registro reparte
+            lo gastado desde el anterior en esos días; anota uno el último día de cada mes para cerrarlo.
+          </p>
+        )}
         {campaign && (
           <ActionForm action={stopAdsCampaignAction} className="mt-2">
             <button className="text-xs text-ink-mute underline underline-offset-4 hover:text-ink">Detener el seguimiento (campaña terminada)</button>

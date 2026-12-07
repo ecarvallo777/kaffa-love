@@ -30,7 +30,14 @@ export type AdsCampaign = {
   failedKind?: string;
   /** Gasto real según el Administrador de anuncios, anotado a mano; después se suma el presupuesto diario */
   actualSpend?: { clp: number; asOf: string };
+  /** Todos los registros del gasto real acumulado, en orden (el último es actualSpend) */
+  spendLog?: SpendReading[];
 };
+
+export type SpendReading = { clp: number; asOf: string };
+
+/** Registros del gasto acumulado (las campañas anteriores a esta función solo tienen el último) */
+export const spendReadings = (c: { actualSpend?: SpendReading; spendLog?: SpendReading[] }) => (c.spendLog?.length ? c.spendLog : c.actualSpend ? [c.actualSpend] : []);
 
 export async function getAdsCampaign() {
   return readConfigJson<AdsCampaign | null>(FILE, null);
@@ -42,9 +49,24 @@ export async function setAdsCampaign(startDate: string, dailyBudgetClp: number, 
   // Una campaña nueva reemplaza a la anterior: la anterior queda en el historial hasta el día previo
   if (prev && !same) await archiveCampaign(prev, chileDate.format(new Date(dayStart(startDate).getTime() - 12 * 3600_000)));
   const next: AdsCampaign = { ...(same ? prev : {}), startDate, dailyBudgetClp, sent: same ? prev.sent : {} };
-  // Un gasto real nuevo se fecha ahora; si no cambió, se conserva su fecha
-  if (actualSpendClp && actualSpendClp !== prev?.actualSpend?.clp) next.actualSpend = { clp: actualSpendClp, asOf: new Date().toISOString() };
-  if (actualSpendClp === null) delete next.actualSpend;
+  // Un gasto real nuevo se agrega a los registros, fechado ahora (el mismo día reemplaza al registro de ese día).
+  // Cada registro reparte solo lo gastado desde el anterior, así los meses ya registrados no cambian
+  const log = same ? [...spendReadings(prev)] : [];
+  if (actualSpendClp && actualSpendClp !== log.at(-1)?.clp) {
+    const reading = { clp: actualSpendClp, asOf: new Date().toISOString() };
+    const last = log.at(-1);
+    if (last && chileDate.format(new Date(last.asOf)) === chileDate.format(new Date(reading.asOf))) log.pop();
+    if (log.length && actualSpendClp < log.at(-1)!.clp)
+      throw new Error(`El gasto real es acumulado: no puede ser menor que el registro anterior (${clp(log.at(-1)!.clp)}).`);
+    log.push(reading);
+  }
+  if (log.length) {
+    next.spendLog = log;
+    next.actualSpend = log.at(-1);
+  } else {
+    delete next.spendLog;
+    delete next.actualSpend;
+  }
   await writeConfigJson(FILE, next);
 }
 
@@ -54,7 +76,7 @@ export async function stopAdsCampaign() {
   await createAdminClient().storage.from("config").remove([FILE]);
 }
 
-export type PastCampaign = { startDate: string; endDate: string; dailyBudgetClp: number; actualSpend?: { clp: number; asOf: string } };
+export type PastCampaign = { startDate: string; endDate: string; dailyBudgetClp: number; actualSpend?: SpendReading; spendLog?: SpendReading[] };
 
 export async function getPastCampaigns() {
   return readConfigJson<PastCampaign[]>(HISTORY, []);
@@ -62,14 +84,22 @@ export async function getPastCampaigns() {
 
 async function archiveCampaign(c: AdsCampaign, endDate: string) {
   const past = await getPastCampaigns();
-  past.push({ startDate: c.startDate, endDate: endDate < c.startDate ? c.startDate : endDate, dailyBudgetClp: c.dailyBudgetClp, ...(c.actualSpend && { actualSpend: c.actualSpend }) });
+  past.push({
+    startDate: c.startDate,
+    endDate: endDate < c.startDate ? c.startDate : endDate,
+    dailyBudgetClp: c.dailyBudgetClp,
+    ...(c.actualSpend && { actualSpend: c.actualSpend }),
+    ...(c.spendLog && { spendLog: c.spendLog }),
+  });
   await writeConfigJson(HISTORY, past);
 }
 
 /**
- * Gasto de Meta día a día (AAAA-MM-DD → CLP) de la campaña activa y las terminadas:
- * hasta el día del gasto real anotado, ese monto repartido en partes iguales; después, el presupuesto diario.
- * Así el gasto cae en el mes en que se consumió, no en el que se recargó el saldo.
+ * Gasto de Meta día a día (AAAA-MM-DD → CLP) de la campaña activa y las terminadas.
+ * Entre dos registros del gasto real acumulado, la diferencia se reparte en partes iguales en esos días
+ * (el primer tramo parte el día de inicio); después del último registro, el presupuesto diario.
+ * Así el gasto cae en el mes en que se consumió, no en el que se recargó el saldo, y un registro nuevo
+ * solo cambia los días desde el registro anterior.
  */
 export async function metaDailySpend(now = new Date()) {
   const [active, past] = await Promise.all([getAdsCampaign(), getPastCampaigns()]);
@@ -77,14 +107,25 @@ export async function metaDailySpend(now = new Date()) {
   const all: PastCampaign[] = [...past, ...(active ? [{ ...active, endDate: today }] : [])];
   const out = new Map<string, number>();
   const nextDay = (ymd: string) => chileDate.format(new Date(dayStart(ymd).getTime() + 36 * 3600_000));
+  const add = (d: string, v: number) => out.set(d, (out.get(d) ?? 0) + v);
   for (const c of all) {
-    const asOf = c.actualSpend ? chileDate.format(new Date(c.actualSpend.asOf)) : null;
-    let realDays = 0;
-    if (asOf) for (let d = c.startDate; d <= asOf && d <= c.endDate; d = nextDay(d)) realDays++;
-    for (let d = c.startDate; d <= c.endDate && d <= today; d = nextDay(d)) {
-      const v = asOf && d <= asOf && realDays ? c.actualSpend!.clp / realDays : c.dailyBudgetClp;
-      out.set(d, (out.get(d) ?? 0) + v);
+    const end = c.endDate < today ? c.endDate : today;
+    let from = c.startDate;
+    let prevClp = 0;
+    for (const r of spendReadings(c)) {
+      const day = chileDate.format(new Date(r.asOf));
+      if (day < from) {
+        // Registro del mismo día que el anterior o antes del inicio: suma su diferencia al tramo ya repartido
+        prevClp = Math.max(prevClp, r.clp);
+        continue;
+      }
+      const days: string[] = [];
+      for (let d = from; d <= day; d = nextDay(d)) days.push(d);
+      for (const d of days) add(d, (r.clp - prevClp) / days.length);
+      prevClp = r.clp;
+      from = nextDay(day);
     }
+    for (let d = from; d <= end; d = nextDay(d)) add(d, c.dailyBudgetClp);
   }
   return out;
 }
