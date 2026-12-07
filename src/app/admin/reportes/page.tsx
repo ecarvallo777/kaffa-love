@@ -125,7 +125,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
             </div>
             {r.net.current.opex.map((x) => (
                 <div key={x.category} className="flex justify-between py-2">
-                  <dt className="text-ink-soft">{x.category}</dt>
+                  <dt className="text-ink-soft">{x.category === "Publicidad" && r.net.current.meta?.spend ? "Publicidad (Meta: gasto de los días del período)" : x.category}</dt>
                   <dd className="tabular-nums">− {clp(x.clp)}</dd>
                 </div>
               ))}
@@ -134,6 +134,16 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
               <dd className={`font-display text-2xl tabular-nums ${r.net.current.profit < 0 ? "text-danger-deep" : "text-leaf"}`}>{money(r.net.current.profit)}</dd>
             </div>
           </dl>
+          {r.net.current.meta && r.net.current.meta.topUps > 0 && (
+            <p className="mt-3 text-xs text-ink-mute">
+              Recargas de saldo de Meta pagadas en el período: {clp(r.net.current.meta.topUps)}. No se restan: se cuenta lo que la campaña gastó cada día (presupuesto diario y el gasto real que
+              anotes en{" "}
+              <Link href="/admin/marketing" className="underline">
+                Marketing
+              </Link>
+              ).
+            </p>
+          )}
           <p className="mt-3 text-xs text-ink-mute">
             {channel === "todos" ? (
               <>

@@ -17,6 +17,8 @@ import { siteUrl } from "@/lib/env";
  */
 
 const FILE = "seguimiento-anuncios.json";
+/** Campañas terminadas (para contar su gasto en los reportes de meses pasados) */
+const HISTORY = "anuncios-historial.json";
 const SOURCE = "anuncio_meta";
 
 export type AdsCampaign = {
@@ -37,6 +39,8 @@ export async function getAdsCampaign() {
 export async function setAdsCampaign(startDate: string, dailyBudgetClp: number, actualSpendClp?: number | null) {
   const prev = await getAdsCampaign();
   const same = prev && prev.startDate === startDate;
+  // Una campaña nueva reemplaza a la anterior: la anterior queda en el historial hasta el día previo
+  if (prev && !same) await archiveCampaign(prev, chileDate.format(new Date(dayStart(startDate).getTime() - 12 * 3600_000)));
   const next: AdsCampaign = { ...(same ? prev : {}), startDate, dailyBudgetClp, sent: same ? prev.sent : {} };
   // Un gasto real nuevo se fecha ahora; si no cambió, se conserva su fecha
   if (actualSpendClp && actualSpendClp !== prev?.actualSpend?.clp) next.actualSpend = { clp: actualSpendClp, asOf: new Date().toISOString() };
@@ -45,7 +49,44 @@ export async function setAdsCampaign(startDate: string, dailyBudgetClp: number, 
 }
 
 export async function stopAdsCampaign() {
+  const prev = await getAdsCampaign();
+  if (prev) await archiveCampaign(prev, chileDate.format(new Date()));
   await createAdminClient().storage.from("config").remove([FILE]);
+}
+
+export type PastCampaign = { startDate: string; endDate: string; dailyBudgetClp: number; actualSpend?: { clp: number; asOf: string } };
+
+export async function getPastCampaigns() {
+  return readConfigJson<PastCampaign[]>(HISTORY, []);
+}
+
+async function archiveCampaign(c: AdsCampaign, endDate: string) {
+  const past = await getPastCampaigns();
+  past.push({ startDate: c.startDate, endDate: endDate < c.startDate ? c.startDate : endDate, dailyBudgetClp: c.dailyBudgetClp, ...(c.actualSpend && { actualSpend: c.actualSpend }) });
+  await writeConfigJson(HISTORY, past);
+}
+
+/**
+ * Gasto de Meta día a día (AAAA-MM-DD → CLP) de la campaña activa y las terminadas:
+ * hasta el día del gasto real anotado, ese monto repartido en partes iguales; después, el presupuesto diario.
+ * Así el gasto cae en el mes en que se consumió, no en el que se recargó el saldo.
+ */
+export async function metaDailySpend(now = new Date()) {
+  const [active, past] = await Promise.all([getAdsCampaign(), getPastCampaigns()]);
+  const today = chileDate.format(now);
+  const all: PastCampaign[] = [...past, ...(active ? [{ ...active, endDate: today }] : [])];
+  const out = new Map<string, number>();
+  const nextDay = (ymd: string) => chileDate.format(new Date(dayStart(ymd).getTime() + 36 * 3600_000));
+  for (const c of all) {
+    const asOf = c.actualSpend ? chileDate.format(new Date(c.actualSpend.asOf)) : null;
+    let realDays = 0;
+    if (asOf) for (let d = c.startDate; d <= asOf && d <= c.endDate; d = nextDay(d)) realDays++;
+    for (let d = c.startDate; d <= c.endDate && d <= today; d = nextDay(d)) {
+      const v = asOf && d <= asOf && realDays ? c.actualSpend!.clp / realDays : c.dailyBudgetClp;
+      out.set(d, (out.get(d) ?? 0) + v);
+    }
+  }
+  return out;
 }
 
 const chileDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" });

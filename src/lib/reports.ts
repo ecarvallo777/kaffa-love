@@ -8,6 +8,7 @@ import type { Grind } from "@/lib/catalog-types";
 import { getOrderProfits, type ProfitOrder } from "@/lib/order-profit";
 import { getLedger, LEDGER_START, type Category } from "@/lib/expense-ledger";
 import { startOfMonthChile } from "@/lib/format";
+import { metaDailySpend } from "@/lib/marketing/ads-followup";
 
 /*
  * Datos del dashboard de ventas (tienda online y feria) para un período,
@@ -34,11 +35,16 @@ export const OPEX: Category[] = ["Publicidad", "Software y servicios", "Insumos 
 /** Gastos que son de un canal: la publicidad (Meta) es de la tienda online; el equivalente en feria es el stand (gastos de la jornada) */
 const OPEX_BY_CHANNEL: Record<Channel, Category[]> = { todos: OPEX, online: ["Publicidad"], feria: [] };
 
+/** Pagos de Publicidad que son recargas del saldo de Meta (por su detalle o nota en Gastos) */
+const META_TOPUP = /\bmeta\b|facebook|instagram/i;
+
 export type NetProfit = {
   /** Despacho gratis que pagó la tienda (tarifa de Blue Express) */
   freeShipping: number;
   /** Gastos del negocio por categoría: todos en «Todo», solo publicidad en «Tienda online», ninguno en «Feria» */
   opex: { category: Category; clp: number }[];
+  /** Anuncios de Meta: gasto de los días del período (incluido en la categoría Publicidad) y recargas de saldo pagadas (no se restan) */
+  meta: { spend: number; topUps: number } | null;
   /** Pagos sin clasificar en el libro de gastos (no se restan) */
   unclassified: number;
   profit: number;
@@ -174,18 +180,33 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
   // Utilidad neta: despacho gratis (por pedido) y los gastos del negocio del libro de gastos que tocan al canal
   const opexCats = OPEX_BY_CHANNEL[channel];
   const ledger = opexCats.length ? await getLedger() : null;
+  // Meta se cobra por adelantado (recarga de saldo): se cuenta el gasto de cada día, no la recarga
+  const metaDays = opexCats.includes("Publicidad") ? await metaDailySpend() : null;
+  const dayOf = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
   const netOf = async (os: SaleOrder[], base: ProfitBreakdown, a: Date, b: Date): Promise<NetProfit> => {
     const freeShipping = [...(await getOrderProfits(os as unknown as ProfitOrder[])).values()].reduce((s, p) => s + p.shippingPaid, 0);
     const byCat = new Map<Category, number>();
     let unclassified = 0;
+    let topUps = 0;
+    let spend = 0;
+    if (metaDays) {
+      const [da, db] = [dayOf(a), dayOf(b)];
+      for (const [d, v] of metaDays) if (d >= da && d <= db) spend += v;
+      spend = Math.round(spend);
+      if (spend) byCat.set("Publicidad", spend);
+    }
     for (const e of ledger?.entries ?? []) {
       const t = new Date(e.date).getTime();
       if (t < a.getTime() || t > b.getTime()) continue;
+      if (metaDays && e.category === "Publicidad" && META_TOPUP.test(`${e.detail} ${e.note ?? ""}`)) {
+        topUps += e.amountClp;
+        continue;
+      }
       if (opexCats.includes(e.category)) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amountClp);
       else if (channel === "todos" && e.category === "Por clasificar") unclassified += e.amountClp;
     }
     const opex = opexCats.filter((c) => byCat.has(c)).map((c) => ({ category: c, clp: byCat.get(c)! }));
-    return { freeShipping, opex, unclassified, profit: base.profit - freeShipping - opex.reduce((s, x) => s + x.clp, 0) };
+    return { freeShipping, opex, unclassified, meta: metaDays ? { spend, topUps } : null, profit: base.profit - freeShipping - opex.reduce((s, x) => s + x.clp, 0) };
   };
   const net = {
     current: await netOf(orders, current, from, now),
