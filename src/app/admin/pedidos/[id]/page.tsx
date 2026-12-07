@@ -16,6 +16,7 @@ import { PARCEL_LABEL, choosePackage, parcelItems } from "@/lib/shipping";
 import { baseOrderOf, linkedOrders } from "@/lib/linked-orders";
 import { LinkedOrderForm } from "../linked-order-form";
 import { SOURCE_OPTIONS, sourceName } from "@/lib/source";
+import { getOrderProfits, type OrderProfit, type ProfitOrder } from "@/lib/order-profit";
 
 export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/[id]">) {
   await connection();
@@ -62,6 +63,7 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
           : Promise.resolve({ data: null }),
       ])
     : [[], null, { data: null }];
+  const profit = (await getOrderProfits([order as unknown as ProfitOrder])).get(order.id);
   const canCancel = isOnline && ["pendiente_pago", "pagado", "en_preparacion", "listo_retiro"].includes(order.status);
   const canShip = isOnline && order.delivery === "despacho" && ["pagado", "en_preparacion"].includes(order.status);
 
@@ -128,6 +130,8 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
               </p>
             )}
           </Card>
+
+          {profit && <ProfitCard p={profit} channel={order.channel} />}
 
           {baseOrder && (
             <p className="rounded-xl bg-paper-2 p-3 text-sm" data-testid="complemento-de">
@@ -289,5 +293,37 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
         </div>
       </div>
     </>
+  );
+}
+
+/** Desglose de la utilidad del pedido (mismo cálculo que la columna de Admin → Pedidos) */
+function ProfitCard({ p, channel }: { p: OrderProfit; channel: string }) {
+  const money = (n: number) => (n < 0 ? `−${clp(-n)}` : clp(n));
+  const rows: [string, number][] = [
+    ["Productos cobrados (con IVA y descuentos)", p.gross],
+    ["IVA", -p.iva],
+    ["Costo neto de los productos", -p.productCost],
+    [`Comisión de Mercado Pago${channel === "feria" ? " (feria)" : ""}`, -p.commission],
+    ...(p.shippingPaid ? ([["Despacho gratis que paga la tienda", -p.shippingPaid]] as [string, number][]) : []),
+  ];
+  return (
+    <Card title="Utilidad" actions={p.margin !== null ? <Pill tone={p.profit < 0 ? "bad" : "ok"}>{Math.round(p.margin * 100)} % de margen</Pill> : undefined}>
+      <dl className="space-y-2 text-sm" data-testid="utilidad-pedido">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4">
+            <dt className="text-ink-soft">{label}</dt>
+            <dd className="tabular-nums">{money(value)}</dd>
+          </div>
+        ))}
+        <div className="flex justify-between gap-4 border-t border-line pt-2 text-base font-medium">
+          <dt>Utilidad</dt>
+          <dd className={`tabular-nums ${p.profit < 0 ? "text-danger-deep" : ""}`}>{money(p.profit)}</dd>
+        </div>
+      </dl>
+      {p.missingCost && <p className="mt-3 rounded-xl bg-crema/15 px-3 py-2 text-sm">Falta el costo de algún producto (se contó como $0): ingrésalo en Productos.</p>}
+      <p className="mt-3 text-xs text-ink-mute">
+        El envío que paga el cliente se traspasa a Blue Express. No incluye embalaje, publicidad{channel === "feria" ? " ni los gastos de la jornada de feria" : ""}.
+      </p>
+    </Card>
   );
 }

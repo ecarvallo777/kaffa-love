@@ -30,6 +30,9 @@ export type OrderProfit = {
   profit: number;
   /** Sobre la venta neta de productos */
   margin: number | null;
+  /** Productos cobrados, con IVA y descuentos */
+  gross: number;
+  iva: number;
   net: number;
   productCost: number;
   commission: number;
@@ -88,6 +91,8 @@ export async function getOrderProfits(orders: ProfitOrder[]): Promise<Map<string
     out.set(o.id, {
       profit: Math.round(profit),
       margin: net > 0 ? profit / net : null,
+      gross,
+      iva: Math.round(gross - net),
       net: Math.round(net),
       productCost: Math.round(productCost),
       commission: Math.round(commission),
