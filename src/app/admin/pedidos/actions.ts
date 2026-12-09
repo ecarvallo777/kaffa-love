@@ -9,6 +9,7 @@ import { refreshCatalog } from "@/lib/catalog-revalidate";
 import { createLinkedOrder, type LinkedLine } from "@/lib/linked-orders";
 import { SOURCE_OPTIONS, sourceName } from "@/lib/source";
 import type { ActionResult } from "@/components/admin/action-form";
+import { readLabelsPdf } from "@/lib/bluex/etiquetas";
 
 /** Cambios de estado permitidos para pedidos online */
 const NEXT: Record<string, string[]> = {
@@ -132,4 +133,48 @@ export async function addLinkedOrderAction(_prev: ActionResult, form: FormData):
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+/* ---------- Blue Express: etiquetas y despacho en lote ---------- */
+
+/** Lee el PDF de etiquetas de Blue Express y guarda el número de seguimiento en cada pedido (sin avisar al cliente) */
+export async function uploadBxLabels(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const file = form.get("pdf");
+  if (!(file instanceof File) || !file.size) return { error: "Elige el PDF de etiquetas de Blue Express." };
+  try {
+    const { matches } = await readLabelsPdf(Buffer.from(await file.arrayBuffer()), staff.email);
+    refresh();
+    const saved = matches.filter((m) => m.result === "guardado");
+    const issues = matches.filter((m) => m.result !== "guardado" && m.result !== "ya_estaba");
+    const lines = [
+      saved.length ? `Seguimiento guardado en ${saved.map((m) => `${m.label} (${m.tracking})`).join(", ")}.` : "No se guardó ningún número nuevo.",
+      ...issues.map((m) => `${m.label}: ${m.note}`),
+    ];
+    return issues.length && !saved.length ? { error: lines.join(" ") } : { ok: lines.join(" ") };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Pasa a «Despachado» los pedidos con despacho que ya tienen número de seguimiento y avisa a cada cliente */
+export async function dispatchWithTracking(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  await requireStaff(["admin"]);
+  const ids = String(form.get("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  if (!ids.length) return { error: "No hay pedidos para despachar." };
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const id of ids) {
+    const order = await getOrder(id);
+    if (!order?.tracking_number) continue;
+    const fd = new FormData();
+    fd.set("orderId", id);
+    fd.set("status", "despachado");
+    fd.set("tracking", order.tracking_number);
+    const r = await changeOrderStatus(null, fd);
+    (r?.error ? failed : done).push(`#${String(order.number).padStart(5, "0")}${r?.error ? ` (${r.error})` : ""}`);
+  }
+  refresh();
+  if (!done.length) return { error: `No se pudo despachar: ${failed.join(", ")}` };
+  return { ok: `Despachados y avisados: ${done.join(", ")}.${failed.length ? ` Con error: ${failed.join(", ")}.` : ""}` };
 }

@@ -8,6 +8,8 @@ import { getOrderProfits, type OrderProfit, type ProfitOrder } from "@/lib/order
 import { getShipmentsToCreate } from "@/lib/bluex/carga-masiva";
 import { bxTrackingUrl } from "@/lib/shipping";
 import { Card, Empty, PageHeader, StatusPill, Table, btn } from "@/components/admin/ui";
+import { ActionForm } from "@/components/admin/action-form";
+import { dispatchWithTracking, uploadBxLabels } from "./actions";
 
 export const metadata = { title: "Pedidos" };
 
@@ -53,7 +55,20 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
       })
     : orders;
 
-  const [profits, toShip] = await Promise.all([getOrderProfits(filtered as unknown as ProfitOrder[]), getShipmentsToCreate()]);
+  const [profits, toShip, { data: readyRows }] = await Promise.all([
+    getOrderProfits(filtered as unknown as ProfitOrder[]),
+    getShipmentsToCreate(),
+    // Con etiqueta de Blue Express (número de seguimiento) pero aún sin marcar despachados
+    createAdminClient()
+      .from("orders")
+      .select("id, number, tracking_number")
+      .eq("channel", "online")
+      .eq("delivery", "despacho")
+      .in("status", ["pagado", "en_preparacion"])
+      .not("tracking_number", "is", null)
+      .order("created_at"),
+  ]);
+  const ready = readyRows ?? [];
 
   const href = (params: Record<string, string>) => {
     const next = new URLSearchParams({ ...(filter && { estado: filter }), ...(channel && { canal: channel }), ...(q && { q }), ...params });
@@ -64,14 +79,16 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
   return (
     <>
       <PageHeader title="Pedidos" description="Pedidos online y ventas de feria." />
-      {toShip.length > 0 && (
+      {(toShip.length > 0 || ready.length > 0) && (
         <Card
-          title={`Blue Express: ${toShip.length} ${toShip.length === 1 ? "despacho" : "despachos"} por crear`}
+          title={toShip.length ? `Blue Express: ${toShip.length} ${toShip.length === 1 ? "despacho" : "despachos"} por crear` : "Blue Express"}
           className="mb-6"
           actions={
-            <a href="/admin/pedidos/blue-express" className={btn.primary} download>
-              Descargar carga masiva (.xlsx)
-            </a>
+            toShip.length > 0 ? (
+              <a href="/admin/pedidos/blue-express" className={btn.primary} download>
+                Descargar carga masiva (.xlsx)
+              </a>
+            ) : undefined
           }
         >
           <ul className="divide-y divide-line text-sm">
@@ -89,10 +106,35 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-ink-mute">
-            Pedidos pagados con despacho y sin número de seguimiento, en la plantilla oficial de Blue Express (hasta 50 por archivo). Súbelo en la plataforma Pyme →
-            Carga masiva, paga y descarga las etiquetas. Después anota el número de seguimiento en cada pedido para avisarle al cliente.
-          </p>
+          {toShip.length > 0 && (
+            <p className="mt-3 text-xs text-ink-mute">
+              1. Pedidos pagados con despacho y sin número de seguimiento, en la plantilla oficial de Blue Express (hasta 50 por archivo). Súbelo en la plataforma Pyme → Carga
+              masiva, paga y descarga el PDF de etiquetas.
+            </p>
+          )}
+
+          <ActionForm action={uploadBxLabels} className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+            <label className="text-sm">
+              <span className="mb-1 block font-medium">2. Sube el PDF de etiquetas</span>
+              <input type="file" name="pdf" accept="application/pdf" required className="block text-sm" />
+            </label>
+            <button className={btn.secondary}>Leer etiquetas</button>
+            <span className="w-full text-xs text-ink-mute">Guarda el número de seguimiento de cada etiqueta en su pedido (por el «Pedido #000xx»). Todavía no avisa a los clientes.</span>
+          </ActionForm>
+
+          {ready.length > 0 && (
+            <ActionForm
+              action={dispatchWithTracking}
+              confirm={`¿Marcar ${ready.length} ${ready.length === 1 ? "pedido" : "pedidos"} como despachados? A cada cliente le llega el correo con su seguimiento.`}
+              className="mt-4 border-t border-line pt-4"
+            >
+              <input type="hidden" name="ids" value={ready.map((o) => o.id).join(",")} />
+              <p className="text-sm">
+                <span className="font-medium">3. Con etiqueta, por entregar a Blue Express:</span> {ready.map((o) => `${orderLabel(o.number)} (${o.tracking_number})`).join(" · ")}
+              </p>
+              <button className={`${btn.primary} mt-3`}>Marcar despachados y avisar a los clientes</button>
+            </ActionForm>
+          )}
         </Card>
       )}
       <div className="mb-5 flex flex-wrap items-center gap-2">

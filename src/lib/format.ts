@@ -100,6 +100,8 @@ export const EVENT_LABELS: Record<string, string> = {
   compra_registrada: "Compra registrada desde factura",
   compra_gasto: "Factura registrada como gasto",
   molienda_cambiada: "Molienda cambiada",
+  seguimiento_etiqueta: "Seguimiento leído de la etiqueta de Blue Express",
+  carga_masiva_bx: "Carga masiva de Blue Express descargada",
   producto_creado: "Producto creado",
   producto_editado: "Producto editado",
   receta_creada: "Receta creada",
