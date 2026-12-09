@@ -14,6 +14,9 @@ import type { ProductType } from "@/lib/catalog-types";
 
 export const VOLUMETRIC_DIVISOR = 4000;
 
+/** Página pública de seguimiento de Blue Express para un número de envío */
+export const bxTrackingUrl = (tracking: string) => `https://www.blue.cl/enviar/seguimiento?n_seguimiento=${encodeURIComponent(tracking.trim())}`;
+
 /*
  * Despacho gratis: solo en la Región Metropolitana (decisión del 07-12-2026: a regiones el envío
  * se come casi toda la utilidad). El monto mínimo se configura en Admin → Configuración.

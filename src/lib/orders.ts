@@ -5,7 +5,7 @@ import { logEvent } from "@/lib/events";
 import { closeHoldForOrder, handHoldToOrder } from "@/lib/cart-holds";
 import { refreshCatalog } from "@/lib/catalog-revalidate";
 import { getSettings, shippingQuote } from "@/lib/settings";
-import { parcelItems, parcelSize } from "@/lib/shipping";
+import { bxTrackingUrl, parcelItems, parcelSize } from "@/lib/shipping";
 import { normalizeSource } from "@/lib/source";
 import { isWelcomeSource, welcomeUnitPrice } from "@/lib/welcome";
 import { REGIONES } from "@/lib/chile";
@@ -640,7 +640,9 @@ export async function notifyStatusChange(order: OrderWithDetails, status: string
     despachado: [
       `Tu pedido ${orderLabel(order.number)} va en camino`,
       `<p>Tu pedido salió hacia ${escapeHtml((order.shipping_address as { commune?: string } | null)?.commune ?? "tu dirección")}.</p>${
-        order.tracking_number ? `<p>Número de seguimiento Blue Express: <b>${escapeHtml(order.tracking_number)}</b></p>` : ""
+        order.tracking_number
+          ? `<p>Número de seguimiento Blue Express: <b>${escapeHtml(order.tracking_number)}</b></p><p><a href="${escapeHtml(bxTrackingUrl(order.tracking_number))}">Ver dónde va tu pedido</a></p>`
+          : ""
       }`,
     ],
     listo_retiro: [

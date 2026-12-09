@@ -7,6 +7,7 @@ import type { Grind } from "@/lib/catalog-types";
 import { grindLabel } from "@/lib/grinds";
 import { mercadoPagoConfigured } from "@/lib/env";
 import { getOrder, orderLabel } from "@/lib/orders";
+import { bxTrackingUrl } from "@/lib/shipping";
 import { reconcileOrderPayment, syncMercadoPagoPayment } from "@/lib/payments";
 import { OrderActions } from "./order-actions";
 import { CreateAccountOffer } from "../../cuenta/forms";
@@ -116,7 +117,10 @@ async function OrderView({ params, searchParams }: PageProps<"/pedido/[id]">) {
               </p>
               {order.tracking_number && (
                 <p className="mt-2 text-ink">
-                  Seguimiento Blue Express: <span className="font-medium">{order.tracking_number}</span>
+                  Seguimiento Blue Express:{" "}
+                  <a href={bxTrackingUrl(order.tracking_number)} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
+                    {order.tracking_number}
+                  </a>
                 </p>
               )}
             </div>

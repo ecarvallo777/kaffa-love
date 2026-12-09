@@ -12,7 +12,7 @@ import { Card, PageHeader, Pill, StatusPill, btn, field } from "@/components/adm
 import { changeOrderStatus, saveTracking, setOrderSourceAction } from "../actions";
 import { getCatalog } from "@/lib/catalog";
 import { getSettings } from "@/lib/settings";
-import { PARCEL_LABEL, choosePackage, parcelItems } from "@/lib/shipping";
+import { PARCEL_LABEL, bxTrackingUrl, choosePackage, parcelItems } from "@/lib/shipping";
 import { baseOrderOf, linkedOrders } from "@/lib/linked-orders";
 import { LinkedOrderForm } from "../linked-order-form";
 import { SOURCE_OPTIONS, sourceName } from "@/lib/source";
@@ -235,6 +235,11 @@ export default async function OrderDetail({ params }: PageProps<"/admin/pedidos/
                 <input name="tracking" defaultValue={order.tracking_number ?? ""} className={`${field} max-w-xs`} />
                 <button className={btn.secondary}>Guardar</button>
               </ActionForm>
+              {order.tracking_number && (
+                <a href={bxTrackingUrl(order.tracking_number)} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm underline underline-offset-4">
+                  Ver el envío en Blue Express ↗
+                </a>
+              )}
             </Card>
           )}
         </div>

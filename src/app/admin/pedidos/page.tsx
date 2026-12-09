@@ -6,6 +6,7 @@ import { ORDER_STATUS, fmtDateTime } from "@/lib/format";
 import { orderLabel } from "@/lib/orders";
 import { getOrderProfits, type OrderProfit, type ProfitOrder } from "@/lib/order-profit";
 import { getShipmentsToCreate } from "@/lib/bluex/carga-masiva";
+import { bxTrackingUrl } from "@/lib/shipping";
 import { Card, Empty, PageHeader, StatusPill, Table, btn } from "@/components/admin/ui";
 
 export const metadata = { title: "Pedidos" };
@@ -142,7 +143,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
                   <td className="text-ink-soft">{o.delivery === "despacho" ? "Despacho" : o.delivery === "retiro" ? "Retiro" : "Presencial"}</td>
                   <td className="tabular-nums">
                     {o.tracking_number ? (
-                      <span className="select-all font-medium">{o.tracking_number}</span>
+                      <a href={bxTrackingUrl(o.tracking_number)} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4" title="Ver en Blue Express">
+                        {o.tracking_number}
+                      </a>
                     ) : o.delivery === "despacho" && ["pagado", "en_preparacion"].includes(o.status) ? (
                       <span className="text-xs text-[#8a5a1c]">Por crear</span>
                     ) : (
