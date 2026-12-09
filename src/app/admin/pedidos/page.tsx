@@ -5,7 +5,8 @@ import { clp } from "@/lib/catalog-utils";
 import { ORDER_STATUS, fmtDateTime } from "@/lib/format";
 import { orderLabel } from "@/lib/orders";
 import { getOrderProfits, type OrderProfit, type ProfitOrder } from "@/lib/order-profit";
-import { Empty, PageHeader, StatusPill, Table } from "@/components/admin/ui";
+import { getShipmentsToCreate } from "@/lib/bluex/carga-masiva";
+import { Card, Empty, PageHeader, StatusPill, Table, btn } from "@/components/admin/ui";
 
 export const metadata = { title: "Pedidos" };
 
@@ -51,7 +52,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
       })
     : orders;
 
-  const profits = await getOrderProfits(filtered as unknown as ProfitOrder[]);
+  const [profits, toShip] = await Promise.all([getOrderProfits(filtered as unknown as ProfitOrder[]), getShipmentsToCreate()]);
 
   const href = (params: Record<string, string>) => {
     const next = new URLSearchParams({ ...(filter && { estado: filter }), ...(channel && { canal: channel }), ...(q && { q }), ...params });
@@ -62,6 +63,37 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
   return (
     <>
       <PageHeader title="Pedidos" description="Pedidos online y ventas de feria." />
+      {toShip.length > 0 && (
+        <Card
+          title={`Blue Express: ${toShip.length} ${toShip.length === 1 ? "despacho" : "despachos"} por crear`}
+          className="mb-6"
+          actions={
+            <a href="/admin/pedidos/blue-express" className={btn.primary} download>
+              Descargar carga masiva (.xlsx)
+            </a>
+          }
+        >
+          <ul className="divide-y divide-line text-sm">
+            {toShip.map((s) => (
+              <li key={s.orderId} className="py-2">
+                <Link href={`/admin/pedidos/${s.orderId}`} className="font-medium underline-offset-4 hover:underline">
+                  {s.label}
+                </Link>{" "}
+                · {s.recipient || "—"} · {s.commune} · talla {s.size}
+                {s.warnings.map((w) => (
+                  <span key={w} className="mt-0.5 block text-xs text-[#8a5a1c]">
+                    ⚠ {w}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-ink-mute">
+            Pedidos pagados con despacho y sin número de seguimiento, en la plantilla oficial de Blue Express (hasta 50 por archivo). Súbelo en la plataforma Pyme →
+            Carga masiva, paga y descarga las etiquetas. Después anota el número de seguimiento en cada pedido para avisarle al cliente.
+          </p>
+        </Card>
+      )}
       <div className="mb-5 flex flex-wrap items-center gap-2">
         {FILTERS.map(([k, label]) => (
           <Link key={k} href={href({ estado: k })} className={`rounded-full border px-3 py-1.5 text-sm ${filter === k ? "border-ink bg-ink text-paper" : "border-line hover:border-ink"}`}>
