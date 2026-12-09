@@ -36,7 +36,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
 
   let query = createAdminClient()
     .from("orders")
-    .select("id, number, channel, status, delivery, total_clp, shipping_clp, shipping_address, created_at, customers (name, email), order_items (product_id, unit_price_clp, quantity)")
+    .select("id, number, channel, status, delivery, tracking_number, total_clp, shipping_clp, shipping_address, created_at, customers (name, email), order_items (product_id, unit_price_clp, quantity)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (STATUS_GROUPS[filter]) query = query.in("status", STATUS_GROUPS[filter]);
@@ -121,6 +121,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
               <th>Fecha</th>
               <th>Cliente</th>
               <th>Entrega</th>
+              <th>Seguimiento</th>
               <th>Estado</th>
               <th className="text-right">Total</th>
               <th className="text-right">Utilidad</th>
@@ -139,6 +140,15 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
                   <td className="text-ink-soft">{fmtDateTime(o.created_at)}</td>
                   <td>{o.channel === "feria" ? <span className="text-ink-mute">Venta en feria</span> : c?.name ?? "—"}</td>
                   <td className="text-ink-soft">{o.delivery === "despacho" ? "Despacho" : o.delivery === "retiro" ? "Retiro" : "Presencial"}</td>
+                  <td className="tabular-nums">
+                    {o.tracking_number ? (
+                      <span className="select-all font-medium">{o.tracking_number}</span>
+                    ) : o.delivery === "despacho" && ["pagado", "en_preparacion"].includes(o.status) ? (
+                      <span className="text-xs text-[#8a5a1c]">Por crear</span>
+                    ) : (
+                      <span className="text-ink-mute">—</span>
+                    )}
+                  </td>
                   <td><StatusPill status={o.status} /></td>
                   <td className="text-right tabular-nums">{clp(o.total_clp)}</td>
                   <td className="text-right tabular-nums">
