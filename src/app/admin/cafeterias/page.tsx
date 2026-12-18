@@ -12,7 +12,9 @@ import { grindLabel } from "@/lib/grinds";
 import { getSettings } from "@/lib/settings";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Empty, Field, PageHeader, Pill, Table, btn, field } from "@/components/admin/ui";
-import { createB2bOrderAction, saveB2bConfigAction, setB2bStatusAction } from "./actions";
+import { createB2bOrderAction, resendB2bAccessAction, saveB2bConfigAction, setB2bStatusAction } from "./actions";
+import { getB2bClients } from "@/lib/b2b-clients";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata = { title: "Cafeterías" };
 
@@ -22,7 +24,17 @@ const kgCost = (bagCost: number | undefined, weightG: number | null | undefined)
 export default async function CafeteriasAdminPage() {
   await requireStaff(["admin"]);
   await connection();
-  const [config, requests, catalog, costs, settings] = await Promise.all([getB2bConfig(), getB2bRequests(), getCatalog(), getProductCosts(), getSettings()]);
+  const [config, requests, catalog, costs, settings, clients] = await Promise.all([getB2bConfig(), getB2bRequests(), getCatalog(), getProductCosts(), getSettings(), getB2bClients()]);
+  // Cuenta activa = el cliente ya creó su contraseña
+  const { data: accounts } = clients.length
+    ? await createAdminClient().from("customers").select("id, auth_user_id").in("id", clients.map((c) => c.customerId))
+    : { data: [] };
+  const hasAccount = new Set((accounts ?? []).filter((a) => a.auth_user_id).map((a) => a.id as string));
+  // Pedidos creados de cada cafetería (por RUT: también cuenta los de antes de tener cuenta)
+  const statsOf = (rut: string) => {
+    const done = requests.filter((r) => r.business.rut === rut && r.orderId);
+    return { orders: done.length, kg: done.reduce((s, r) => s + r.quote.kg, 0), total: done.reduce((s, r) => s + r.quote.totalClp, 0), last: done.map((r) => r.createdAt).sort().at(-1) ?? null };
+  };
   const coffees = catalog.products.filter((p) => p.type === "cafe");
   const open = requests.filter((r) => r.status === "nueva" || r.status === "confirmada" || r.status === "despachada");
   const sorted = [...requests].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -34,8 +46,64 @@ export default async function CafeteriasAdminPage() {
         description="Venta por kilo a cafeterías, con factura y pago por transferencia. Los pedidos llegan desde kaffalove.cl/cafeterias y se confirman a mano: no reservan stock ni se cobran solos."
       />
 
-      <div className="flex flex-col-reverse gap-6">
+      <div className="flex flex-col gap-6">
+        <Card className="order-2" title={`Cafeterías aprobadas${clients.length ? ` · ${clients.length}` : ""}`}>
+          <p className="mb-4 text-sm text-ink-soft">
+            Una cafetería queda aprobada al crear su primer pedido pagado, y le llega el correo para crear su contraseña. Con su sesión
+            iniciada, kaffalove.cl/cafeterias le muestra el formulario con sus datos y su último pedido ya cargados.
+          </p>
+          {!clients.length ? (
+            <Empty>Aún no hay cafeterías aprobadas.</Empty>
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <th>Cafetería</th>
+                  <th>Pedidos</th>
+                  <th>Kilos</th>
+                  <th>Total con IVA</th>
+                  <th>Último</th>
+                  <th>Cuenta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...clients]
+                  .sort((a, b) => a.business.name.localeCompare(b.business.name, "es"))
+                  .map((c) => {
+                    const st = statsOf(c.business.rut);
+                    return (
+                      <tr key={c.customerId} className="align-top">
+                        <td>
+                          <p className="font-medium">{c.business.name}</p>
+                          <p className="text-xs text-ink-mute">
+                            RUT {c.business.rut} · {c.contact.name} · {c.email}
+                          </p>
+                        </td>
+                        <td className="tabular-nums">{st.orders}</td>
+                        <td className="tabular-nums">{st.kg}</td>
+                        <td className="tabular-nums">{clp(st.total)}</td>
+                        <td className="whitespace-nowrap text-xs">{st.last ? fmtDateTime(st.last) : "—"}</td>
+                        <td>
+                          {hasAccount.has(c.customerId) ? (
+                            <Pill tone="ok">Activa</Pill>
+                          ) : (
+                            <ActionForm action={resendB2bAccessAction} className="flex flex-wrap items-center gap-2">
+                              <input type="hidden" name="customerId" value={c.customerId} />
+                              <Pill tone="wait">Sin contraseña</Pill>
+                              <button className="text-xs underline underline-offset-4">{c.accessSentAt ? "Reenviar acceso" : "Enviar acceso"}</button>
+                              {c.accessSentAt && <span className="text-xs text-ink-mute">Enviado {fmtDateTime(c.accessSentAt)}</span>}
+                            </ActionForm>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </Table>
+          )}
+        </Card>
         <Card
+          className="order-3"
           title="Precios y condiciones"
           actions={
             config.active ? (
@@ -87,7 +155,7 @@ export default async function CafeteriasAdminPage() {
           </ActionForm>
         </Card>
 
-        <Card title={`Pedidos${open.length ? ` · ${open.length} por atender` : ""}`}>
+        <Card className="order-1" title={`Pedidos${open.length ? ` · ${open.length} por atender` : ""}`}>
           {!sorted.length ? (
             <Empty>Aún no llegan pedidos de cafeterías.</Empty>
           ) : (

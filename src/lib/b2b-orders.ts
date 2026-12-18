@@ -5,6 +5,7 @@ import { getProductCosts, setProductCost } from "@/lib/costs";
 import { logEvent } from "@/lib/events";
 import { getSettings } from "@/lib/settings";
 import { REGIONES } from "@/lib/chile";
+import { sendB2bAccess, upsertB2bClient } from "@/lib/b2b-clients";
 
 /*
  * «Crear pedido» de una solicitud de cafetería (Admin → Cafeterías), cuando llega la transferencia.
@@ -17,7 +18,7 @@ import { REGIONES } from "@/lib/chile";
  *  - Canal de llegada «cafeteria» (Reportes → De dónde llegan los clientes).
  */
 
-const KG_SUFFIX = "-1kg-cafeterias";
+export const KG_SUFFIX = "-1kg-cafeterias";
 
 type Source = { id: string; name: string; slug: string; type: string; category_id: string | null; origin: string | null; process: string | null; variety: string | null; tasting_notes: string | null; image_urls: string[]; weight_g: number | null };
 
@@ -112,7 +113,8 @@ export async function createOrderFromB2b(input: { requestId: string; address: B2
   // Cliente: la persona de contacto (se identifica por correo, como en la tienda)
   const email = req.contact.email.toLowerCase();
   const { data: existing } = await db.from("customers").select("id").eq("email", email).maybeSingle();
-  let customerId = existing?.id as string | undefined;
+  // Si la envió una cafetería con cuenta, el pedido va a ese cliente aunque haya escrito otro correo
+  let customerId = (req.customerId ?? existing?.id) as string | undefined;
   if (!customerId) {
     const { data: created, error } = await db.from("customers").insert({ email, name: req.contact.name, phone: req.contact.phone }).select("id").single();
     if (error) throw new Error(`No se pudo registrar el cliente: ${error.message}`);
@@ -158,7 +160,17 @@ export async function createOrderFromB2b(input: { requestId: string; address: B2
   });
   await logEvent("pago_confirmado", "order", order.id, { medio: "transferencia", total_clp: subtotal + input.shippingClp, por: input.by });
   await linkB2bOrder(req.id, order.id, order.number, input.by);
-  return { orderId: order.id as string, number: order.number as number, total: subtotal + input.shippingClp, expected: req.quote.totalClp };
+
+  // La cafetería queda aprobada: la primera vez recibe el correo para crear su cuenta
+  let access: "enviado" | "ya_aprobada" | "fallo" = "ya_aprobada";
+  try {
+    const { client, isNew } = await upsertB2bClient(customerId!, req, input.by);
+    if (isNew) access = (await sendB2bAccess(client)) ? "enviado" : "fallo";
+  } catch (e) {
+    console.error("[b2b] cuenta de cafetería:", e);
+    access = "fallo";
+  }
+  return { orderId: order.id as string, number: order.number as number, total: subtotal + input.shippingClp, expected: req.quote.totalClp, access };
 }
 
 /**

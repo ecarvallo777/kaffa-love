@@ -6,7 +6,11 @@ import { getSettings } from "@/lib/settings";
 import { getPickupLocations } from "@/lib/pickup";
 import { clp, displayName, tastingNotes } from "@/lib/catalog-utils";
 import { ProductArt } from "@/components/product-art";
-import { B2bForm, type B2bCoffee } from "./b2b-form";
+import { Suspense, type ComponentProps } from "react";
+import { connection } from "next/server";
+import { getCustomer } from "@/lib/customer-auth";
+import { getB2bClient } from "@/lib/b2b-clients";
+import { B2bForm, type B2bAccount, type B2bCoffee } from "./b2b-form";
 
 export const metadata: Metadata = {
   title: "Café para cafeterías",
@@ -22,6 +26,14 @@ export default async function CafeteriasPage() {
 
   const iva = (n: number) => Math.round(n * (1 + settings.ivaPct / 100));
   const formCoffees: B2bCoffee[] = coffees.map(({ product }) => ({ productId: product.id, name: displayName(product).title }));
+
+  const formProps: ComponentProps<typeof B2bForm> = {
+    coffees: formCoffees,
+    terms: { volumeKg: config.volumeKg, freeShippingKg: config.freeShippingKg, ivaPct: settings.ivaPct, prices: coffees.map((c) => c.price) },
+    shippingRates: settings.shippingRates,
+    communeRates: settings.communeRates,
+    pickups,
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-12 sm:px-6 sm:pt-16">
@@ -107,15 +119,39 @@ export default async function CafeteriasPage() {
           </div>
         </div>
         <div className="mt-8">
-          <B2bForm
-            coffees={formCoffees}
-            terms={{ volumeKg: config.volumeKg, freeShippingKg: config.freeShippingKg, ivaPct: settings.ivaPct, prices: coffees.map((c) => c.price) }}
-            shippingRates={settings.shippingRates}
-            communeRates={settings.communeRates}
-            pickups={pickups}
-          />
+          <Suspense fallback={<B2bForm {...formProps} />}>
+            <AccountForm {...formProps} />
+          </Suspense>
         </div>
       </section>
     </div>
   );
+}
+
+/** El formulario con la sesión: una cafetería aprobada lo ve con sus datos y su último pedido */
+async function AccountForm(props: ComponentProps<typeof B2bForm>) {
+  await connection();
+  const customer = await getCustomer();
+  const client = customer ? await getB2bClient(customer.id) : null;
+  const account: B2bAccount | null = client
+    ? {
+        draft: {
+          name: client.business.name,
+          rut: client.business.rut,
+          giro: client.business.giro,
+          address: client.business.address,
+          commune: client.business.commune,
+          region: client.business.region,
+          contactName: client.contact.name,
+          email: customer!.email,
+          phone: client.contact.phone,
+          deliveryAddress: client.deliveryAddress,
+          notes: "",
+        },
+        delivery: client.delivery,
+        pickupId: client.pickupId,
+        lines: client.lastLines.filter((l) => props.coffees.some((c) => c.productId === l.productId)),
+      }
+    : null;
+  return <B2bForm {...props} account={account} signedIn={!!customer} />;
 }

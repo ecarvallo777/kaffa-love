@@ -9,14 +9,25 @@ import { GRINDS } from "@/lib/grinds";
 import { rateFor, ratePrice, type CommuneRate } from "@/lib/shipping";
 import type { ShippingRate } from "@/lib/settings";
 import type { PickupLocation } from "@/lib/pickup";
+import Link from "next/link";
 import { submitB2bOrder } from "./actions";
 
 export type B2bCoffee = { productId: string; name: string };
 
+type Draft = { name: string; rut: string; giro: string; address: string; commune: string; region: string; contactName: string; email: string; phone: string; deliveryAddress: string; notes: string };
+
+/** Cafetería aprobada con sesión iniciada: sus datos y su último pedido, ya cargados */
+export type B2bAccount = {
+  draft: Draft;
+  delivery: "despacho" | "retiro";
+  pickupId: string | null;
+  lines: { productId: string; kg: number; grind: Grind }[];
+};
+
 const input =
   "h-12 w-full rounded-xl border border-line bg-paper px-4 text-base outline-none transition-colors placeholder:text-ink-mute/70 focus:border-ink";
 
-const empty = { name: "", rut: "", giro: "", address: "", commune: "", region: "Metropolitana de Santiago", contactName: "", email: "", phone: "", deliveryAddress: "", notes: "" };
+const empty: Draft = { name: "", rut: "", giro: "", address: "", commune: "", region: "Metropolitana de Santiago", contactName: "", email: "", phone: "", deliveryAddress: "", notes: "" };
 
 export function B2bForm({
   coffees,
@@ -24,18 +35,26 @@ export function B2bForm({
   shippingRates,
   communeRates,
   pickups,
+  account = null,
+  signedIn = false,
 }: {
   coffees: B2bCoffee[];
   terms: B2bTerms;
   shippingRates: ShippingRate[];
   communeRates: CommuneRate[];
   pickups: PickupLocation[];
+  account?: B2bAccount | null;
+  /** Hay sesión de cliente (aunque no sea una cafetería aprobada) */
+  signedIn?: boolean;
 }) {
-  const [kg, setKg] = useState<Record<string, number>>(() => Object.fromEntries(coffees.map((c, i) => [c.productId, i === 0 ? 1 : 0])));
-  const [grind, setGrind] = useState<Record<string, Grind>>(() => Object.fromEntries(coffees.map((c) => [c.productId, "grano" as Grind])));
-  const [d, setD] = useState(empty);
-  const [delivery, setDelivery] = useState<"despacho" | "retiro">("despacho");
-  const [pickupId, setPickupId] = useState(pickups[0]?.id ?? "");
+  const last = (id: string) => account?.lines.find((l) => l.productId === id);
+  const [kg, setKg] = useState<Record<string, number>>(() =>
+    Object.fromEntries(coffees.map((c, i) => [c.productId, account ? (last(c.productId)?.kg ?? 0) : i === 0 ? 1 : 0])),
+  );
+  const [grind, setGrind] = useState<Record<string, Grind>>(() => Object.fromEntries(coffees.map((c) => [c.productId, last(c.productId)?.grind ?? ("grano" as Grind)])));
+  const [d, setD] = useState<Draft>(account?.draft ?? empty);
+  const [delivery, setDelivery] = useState<"despacho" | "retiro">(account?.delivery ?? "despacho");
+  const [pickupId, setPickupId] = useState(account?.pickupId && pickups.some((p) => p.id === account.pickupId) ? account.pickupId : (pickups[0]?.id ?? ""));
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -72,13 +91,28 @@ export function B2bForm({
 
   return (
     <form onSubmit={submit} className="space-y-6" data-testid="b2b-form">
+      {account ? (
+        <p className="rounded-2xl bg-leaf/10 px-4 py-3 text-sm text-ink" data-testid="b2b-cuenta">
+          Hola{account.draft.contactName ? ` ${account.draft.contactName.split(" ")[0]}` : ""}: cargamos los datos de <strong className="font-medium">{account.draft.name}</strong> y tu último pedido. Ajusta los kilos y envía.
+        </p>
+      ) : (
+        !signedIn && (
+          <p className="text-sm text-ink-soft">
+            ¿Ya nos compraste?{" "}
+            <Link href="/cuenta?next=/cafeterias" className="text-ink underline underline-offset-4">
+              Ingresa a tu cuenta de cafetería
+            </Link>{" "}
+            y el formulario aparece con tus datos.
+          </p>
+        )
+      )}
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <div className="space-y-6">
           <fieldset className="rounded-3xl border border-line p-5">
             <legend className="px-1 font-display text-xl">Café</legend>
             <div className="space-y-4">
               {coffees.map((c) => (
-                <div key={c.productId} className="grid grid-cols-[6rem_1fr] items-end gap-3 sm:grid-cols-[1fr_7rem_10rem]">
+                <div key={c.productId} className="grid grid-cols-[6rem_1fr] items-end gap-3 sm:grid-cols-[1fr_5.5rem_12.5rem]">
                   <p className="col-span-2 font-medium sm:col-span-1 sm:pb-3">{c.name}</p>
                   <label className="block">
                     <span className="mb-1 block text-xs text-ink-mute">Kilos</span>

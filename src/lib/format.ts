@@ -105,6 +105,7 @@ export const EVENT_LABELS: Record<string, string> = {
   pedido_b2b: "Pedido de cafetería recibido",
   pedido_b2b_estado: "Pedido de cafetería: cambio de estado",
   b2b_configurado: "Precios para cafeterías actualizados",
+  b2b_acceso_enviado: "Acceso de cafetería enviado",
   producto_creado: "Producto creado",
   producto_editado: "Producto editado",
   receta_creada: "Receta creada",

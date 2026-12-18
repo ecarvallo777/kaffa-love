@@ -5,6 +5,7 @@ import { requireStaff } from "@/lib/auth";
 import { B2B_STATUS, getB2bConfig, saveB2bConfig, setB2bStatus, type B2bConfig, type B2bStatus } from "@/lib/b2b";
 import { logEvent } from "@/lib/events";
 import { createOrderFromB2b } from "@/lib/b2b-orders";
+import { getB2bClient, sendB2bAccess } from "@/lib/b2b-clients";
 import { clp } from "@/lib/catalog-utils";
 import type { ActionResult } from "@/components/admin/action-form";
 
@@ -58,8 +59,24 @@ export async function createB2bOrderAction(_prev: ActionResult, form: FormData):
     });
     refresh();
     const diff = r.total !== r.expected ? ` Ojo: el total (${clp(r.total)}) es distinto al de la solicitud (${clp(r.expected)}); revisa el despacho.` : "";
-    return { ok: `Pedido #${String(r.number).padStart(5, "0")} creado como pagado por ${clp(r.total)}. Sigue en Admin → Pedidos.${diff}` };
+    const access =
+      r.access === "enviado" ? " Le enviamos el correo para activar su cuenta de cafetería." : r.access === "fallo" ? " No se pudo enviar el correo de su cuenta: usa «Enviar acceso» en Cafeterías aprobadas." : "";
+    return { ok: `Pedido #${String(r.number).padStart(5, "0")} creado como pagado por ${clp(r.total)}. Sigue en Admin → Pedidos.${diff}${access}` };
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+export async function resendB2bAccessAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const client = await getB2bClient(String(form.get("customerId")));
+  if (!client) return { error: "No se encontró la cafetería." };
+  try {
+    if (!(await sendB2bAccess(client))) return { error: "No se pudo enviar el correo (revisa Resend)." };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  await logEvent("b2b_acceso_enviado", "b2b", client.customerId, { por: staff.email, cafeteria: client.business.name });
+  refresh();
+  return { ok: `Correo de acceso enviado a ${client.email}.` };
 }

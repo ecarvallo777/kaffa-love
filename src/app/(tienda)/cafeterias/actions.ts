@@ -10,6 +10,8 @@ import { logEvent } from "@/lib/events";
 import { grindLabel } from "@/lib/grinds";
 import { getPickupLocations } from "@/lib/pickup";
 import { getSettings } from "@/lib/settings";
+import { getCustomer } from "@/lib/customer-auth";
+import { getB2bClient, refreshB2bClient } from "@/lib/b2b-clients";
 import { rateFor, ratePrice } from "@/lib/shipping";
 import type { Grind } from "@/lib/catalog-types";
 
@@ -85,7 +87,12 @@ export async function submitB2bOrder(input: B2bOrderInput): Promise<B2bOrderResu
       const p = catalog.products.find((x) => x.id === id);
       return p ? displayName(p).title : "Café";
     };
+    // Cafetería aprobada con su sesión: el pedido queda asociado a ella
+    const customer = await getCustomer();
+    const client = customer ? await getB2bClient(customer.id) : null;
+
     const req = await addB2bRequest({
+      ...(client && { customerId: client.customerId }),
       business: { ...business, rut: business.rut },
       contact,
       delivery,
@@ -95,6 +102,7 @@ export async function submitB2bOrder(input: B2bOrderInput): Promise<B2bOrderResu
       quote: { kg: quote.kg, volume: quote.volume, productsNetClp: quote.productsNetClp, shippingClp: quote.shippingClp, freeShipping: quote.freeShipping, ivaClp: quote.ivaClp, totalClp: quote.totalClp },
       notes: text(input.notes, 1000),
     });
+    if (client) await refreshB2bClient(client.customerId, req);
     const label = b2bLabel(req.number);
     await logEvent("pedido_b2b", "b2b", req.id, { numero: label, kg: quote.kg, neto: quote.productsNetClp, total: quote.totalClp });
 
@@ -127,7 +135,7 @@ async function notifyStore(r: B2bRequest, to: string, pickup: string | null) {
     subject: `Pedido de cafetería ${b2bLabel(r.number)} · ${r.business.name} · ${r.quote.kg} kg`,
     html: emailLayout(
       `Nuevo pedido de cafetería ${b2bLabel(r.number)}`,
-      `<p><b>${escapeHtml(b.name)}</b> · RUT ${escapeHtml(b.rut)} · ${escapeHtml(b.giro)}<br>${escapeHtml(b.address)}, ${escapeHtml(b.commune)}, ${escapeHtml(b.region)}</p>
+      `${r.customerId ? `<p style="color:#387b4d"><b>Cafetería con cuenta</b> (ya te compró antes).</p>` : ""}<p><b>${escapeHtml(b.name)}</b> · RUT ${escapeHtml(b.rut)} · ${escapeHtml(b.giro)}<br>${escapeHtml(b.address)}, ${escapeHtml(b.commune)}, ${escapeHtml(b.region)}</p>
 <p>Contacto: ${escapeHtml(r.contact.name)} · ${escapeHtml(r.contact.email)} · ${escapeHtml(r.contact.phone)}</p>
 <p>Entrega: ${r.delivery === "retiro" ? `retiro en ${escapeHtml(pickup ?? "la tienda")}` : `despacho${r.deliveryAddress ? ` a ${escapeHtml(r.deliveryAddress)}` : " a la dirección de facturación"}`}</p>
 ${summaryTable(r)}

@@ -8,7 +8,7 @@ import { getCustomer, sendPasswordLink } from "@/lib/customer-auth";
 import { logEvent } from "@/lib/events";
 
 /** Destino después de ingresar: solo rutas conocidas (evita redirigir a sitios externos) */
-const safeNext = (v: FormDataEntryValue | null) => (v === "/checkout" ? "/checkout" : "/cuenta");
+const safeNext = (v: FormDataEntryValue | null) => (v === "/checkout" || v === "/cafeterias" ? v : "/cuenta");
 
 const PAID = ["pagado", "en_preparacion", "despachado", "listo_retiro", "entregado"];
 

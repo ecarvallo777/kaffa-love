@@ -67,6 +67,8 @@ export type B2bRequest = {
   notes: string;
   /** Cambios de estado (quién y cuándo) */
   history: { at: string; status: B2bStatus; by: string }[];
+  /** Cafetería aprobada que la envió con su sesión iniciada */
+  customerId?: string;
   /** Pedido de la tienda creado al recibir la transferencia (desde ahí sigue en Admin → Pedidos) */
   orderId?: string;
   orderNumber?: number;

@@ -35,7 +35,7 @@ async function Account({ searchParams }: Pick<PageProps<"/cuenta">, "searchParam
   await connection(); // la sesión se lee en cada visita
   const sp = await searchParams;
   const customer = await getCustomer();
-  if (customer && sp.next === "/checkout") redirect("/checkout");
+  if (customer && (sp.next === "/checkout" || sp.next === "/cafeterias")) redirect(sp.next);
   if (!customer) {
     const access = typeof sp.acceso === "string" ? ACCESS_MSG[sp.acceso] : null;
     return (
@@ -47,6 +47,10 @@ async function Account({ searchParams }: Pick<PageProps<"/cuenta">, "searchParam
       </div>
     );
   }
+
+  // Bolsas de 1 kg para cafeterías: no están en la tienda, así que esos pedidos se repiten en /cafeterias
+  const { data: kgProducts } = await createAdminClient().from("products").select("id").like("slug", "%-1kg-cafeterias");
+  const cafeOnly = new Set((kgProducts ?? []).map((p) => p.id as string));
 
   const { data: orders } = await createAdminClient()
     .from("orders")
@@ -79,7 +83,13 @@ async function Account({ searchParams }: Pick<PageProps<"/cuenta">, "searchParam
                   <span className="block truncate text-sm text-ink-soft">{items.map((i) => `${i.quantity} × ${i.product_name}`).join(", ")}</span>
                 </Link>
                 <span className="tabular-nums">{clp(o.total_clp)}</span>
-                <ReorderButton items={items.map((i) => ({ productId: i.product_id, name: i.product_name, priceClp: i.unit_price_clp, qty: i.quantity, grind: i.grind }))} />
+                {items.some((i) => cafeOnly.has(i.product_id)) ? (
+                  <Link href="/cafeterias#pedido" className="text-sm underline underline-offset-4">
+                    Repetir en Cafeterías
+                  </Link>
+                ) : (
+                  <ReorderButton items={items.map((i) => ({ productId: i.product_id, name: i.product_name, priceClp: i.unit_price_clp, qty: i.quantity, grind: i.grind }))} />
+                )}
               </li>
             );
           })}
