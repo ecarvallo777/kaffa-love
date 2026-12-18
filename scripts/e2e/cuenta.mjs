@@ -46,7 +46,7 @@ try {
   await page.type('input[type="tel"]', "+56 9 8765 4321");
   await clickText(page, 'button[role="radio"]', "Despacho a domicilio");
   await page.select('select[autocomplete="address-level1"]', "Metropolitana de Santiago");
-  await page.type('input[autocomplete="address-level2"]', "Providencia");
+  await page.select('select[autocomplete="address-level2"]', "Providencia");
   await page.type('input[autocomplete="address-line1"]', "Av. Prueba");
   await page.type('input[inputmode="numeric"]', "1234");
   await clickText(page, "button", "Pagar");

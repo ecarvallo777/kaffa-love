@@ -20,9 +20,8 @@ async function shippingShown(region, commune = "") {
   await page.goto(`${BASE}/checkout`, { waitUntil: "networkidle0" });
   await clickText(page, 'button[role="radio"]', "Despacho a domicilio");
   await page.select('select[autocomplete="address-level1"]', region);
-  const c = await page.$('input[autocomplete="address-level2"]');
-  await c.evaluate((el) => (el.value = ""));
-  if (commune) await c.type(commune);
+  // La comuna se elige de la lista de la región (src/lib/comunas.ts)
+  if (commune) await page.select('select[autocomplete="address-level2"]', commune);
   await page.waitForFunction(() => document.body.innerText.includes("Despacho con Blue Express"), { timeout: 10000 });
   return page.evaluate(() => {
     const p = [...document.querySelectorAll("p")].find((x) => x.innerText.includes("Despacho con Blue Express"));
@@ -62,7 +61,7 @@ try {
   assert(t.includes(clp(ant.priceXsClp)), `Antofagasta: ${clp(ant.priceXsClp)}`);
 
   step("Comuna con tarifa propia: Chaitén (Los Lagos) es zona Extremo; Castro sigue en Centro");
-  t = await shippingShown("Los Lagos", "chaiten");
+  t = await shippingShown("Los Lagos", "Chaitén");
   assert(t.includes(clp(5200)), "Chaitén (escrito sin tilde): $5.200");
   t = await shippingShown("Los Lagos", "Castro");
   assert(t.includes(clp(rates["Los Lagos"].priceXsClp)), `Castro: ${clp(rates["Los Lagos"].priceXsClp)}`);
@@ -86,7 +85,7 @@ try {
   await page.type('input[type="email"]', "prueba+envio@kaffalove.test");
   await page.type('input[autocomplete="name"]', "Prueba Envío");
   await page.type('input[type="tel"]', "+56 9 8765 4321");
-  await page.type('input[autocomplete="address-level2"]', "Providencia");
+  await page.select('select[autocomplete="address-level2"]', "Providencia");
   await page.type('input[autocomplete="address-line1"]', "Av. Prueba");
   await page.type('input[inputmode="numeric"]', "1234");
   await clickText(page, "button", "Pagar");

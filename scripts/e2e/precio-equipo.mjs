@@ -60,7 +60,7 @@ try {
   step("Despacho: tarifa normal aunque supere el monto de despacho gratis");
   await clickText(page, 'button[role="radio"]', "Despacho a domicilio");
   await page.select('select[autocomplete="address-level1"]', "Metropolitana de Santiago");
-  await page.type('input[autocomplete="address-level2"]', "Providencia");
+  await page.select('select[autocomplete="address-level2"]', "Providencia");
   await page.waitForFunction(() => document.body.innerText.includes("Despacho con Blue Express"), { timeout: 10000 });
   const shippingRow = () =>
     page.evaluate(() => [...document.querySelectorAll("dl div")].find((d) => d.innerText.startsWith("Despacho"))?.innerText ?? "");

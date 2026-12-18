@@ -1,4 +1,5 @@
 import "server-only";
+import { matchComuna } from "@/lib/comunas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Grind, Product } from "@/lib/catalog-types";
 import { logEvent } from "@/lib/events";
@@ -231,7 +232,8 @@ export function validateCheckout(input: CheckoutInput): string[] {
     const a = input.address;
     if (!a?.street?.trim()) e.push("Ingresa la calle.");
     if (!a?.number?.trim()) e.push("Ingresa el número de la dirección.");
-    if (!a?.commune?.trim()) e.push("Ingresa la comuna.");
+    if (!a?.commune?.trim()) e.push("Elige la comuna.");
+    else if (a.region && !matchComuna(a.region, a.commune)) e.push("Elige la comuna de la lista.");
     if (!a?.region || !(REGIONES as readonly string[]).includes(a.region)) e.push("Elige la región.");
     // Regalo con despacho: quién lo recibe; si es la otra persona, su nombre y teléfono para Blue Express
     if (input.gift) {
@@ -362,7 +364,8 @@ export async function createOnlineOrder(input: CheckoutInput): Promise<CheckoutR
           street: input.address!.street.trim(),
           number: input.address!.number.trim(),
           apartment: input.address!.apartment?.trim() || null,
-          commune: input.address!.commune.trim(),
+          // Nombre de la lista de comunas (nunca «PROVIDENCIA» o «Probidencia»)
+          commune: matchComuna(input.address!.region, input.address!.commune) ?? input.address!.commune.trim(),
           region: input.address!.region,
           notes: input.address!.notes?.trim() || null,
         }

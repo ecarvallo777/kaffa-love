@@ -1,5 +1,6 @@
 "use client";
 
+import { COMUNAS, matchComuna } from "@/lib/comunas";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { Catalog } from "@/lib/catalog-types";
@@ -53,7 +54,8 @@ const EMPTY: Draft = {
 function fromAddress(a: SavedAddress): Pick<Draft, "region" | "commune" | "street" | "number" | "apartment" | "notes"> {
   return {
     region: (REGIONES as readonly string[]).includes(a.region) ? a.region : "",
-    commune: a.commune,
+    // Direcciones guardadas antes de la lista de comunas: se ajustan a su nombre en la lista (o se elige de nuevo)
+    commune: matchComuna(a.region, a.commune) ?? "",
     street: a.street,
     number: a.number ?? "",
     apartment: a.apartment ?? "",
@@ -413,7 +415,16 @@ export function CheckoutForm({
                 </Field>
               )}
               <Field label="Región" className="sm:col-span-3">
-                <select required autoComplete="address-level1" value={draft.region} onChange={(e) => set("region", e.target.value)} className={input}>
+                <select
+                  required
+                  autoComplete="address-level1"
+                  value={draft.region}
+                  onChange={(e) => {
+                    const region = e.target.value;
+                    setDraft((d) => ({ ...d, region, commune: matchComuna(region, d.commune) ?? "" }));
+                  }}
+                  className={input}
+                >
                   <option value="">Elige tu región</option>
                   {REGIONES.map((r) => (
                     <option key={r} value={r} disabled={!rates.some((x) => x.region === r)}>
@@ -424,7 +435,14 @@ export function CheckoutForm({
                 </select>
               </Field>
               <Field label="Comuna" className="sm:col-span-3">
-                <input required autoComplete="address-level2" value={draft.commune} onChange={(e) => set("commune", e.target.value)} className={input} />
+                <select required autoComplete="address-level2" value={draft.commune} onChange={(e) => set("commune", e.target.value)} disabled={!draft.region} className={input}>
+                  <option value="">{draft.region ? "Elige tu comuna" : "Primero elige la región"}</option>
+                  {((COMUNAS as Record<string, string[]>)[draft.region] ?? []).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </Field>
               <Field label="Calle" className="sm:col-span-4">
                 <input required autoComplete="address-line1" value={draft.street} onChange={(e) => set("street", e.target.value)} className={input} />
