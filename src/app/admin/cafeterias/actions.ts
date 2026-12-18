@@ -1,0 +1,45 @@
+"use server";
+
+import { refresh, updateTag } from "next/cache";
+import { requireStaff } from "@/lib/auth";
+import { B2B_STATUS, getB2bConfig, saveB2bConfig, setB2bStatus, type B2bConfig, type B2bStatus } from "@/lib/b2b";
+import { logEvent } from "@/lib/events";
+import type { ActionResult } from "@/components/admin/action-form";
+
+const int = (v: FormDataEntryValue | null) => Math.round(Number(String(v ?? "").replace(/\D/g, "")) || 0);
+
+export async function saveB2bConfigAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const ids = form.getAll("productId").map(String);
+  const prices = ids
+    .map((productId) => ({ productId, netKg: int(form.get(`netKg:${productId}`)), netKgVolume: int(form.get(`netKgVolume:${productId}`)) }))
+    .filter((p) => p.netKg > 0)
+    .map((p) => ({ ...p, netKgVolume: p.netKgVolume > 0 && p.netKgVolume <= p.netKg ? p.netKgVolume : p.netKg }));
+  const next: B2bConfig = {
+    active: form.get("active") === "on",
+    volumeKg: Math.max(1, int(form.get("volumeKg"))),
+    freeShippingKg: Math.max(1, int(form.get("freeShippingKg"))),
+    prices,
+  };
+  if (next.active && !prices.length) return { error: "Pon el precio de al menos un café para publicar la página." };
+  const prev = await getB2bConfig();
+  await saveB2bConfig(next);
+  await logEvent("b2b_configurado", "b2b", null, { por: staff.email, activa: next.active, cafes: prices.length, antes: prev.prices, despues: prices });
+  updateTag("b2b");
+  refresh();
+  return { ok: next.active ? "Guardado. La página kaffalove.cl/cafeterias está publicada." : "Guardado. La página está oculta." };
+}
+
+export async function setB2bStatusAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const status = String(form.get("status")) as B2bStatus;
+  if (!(status in B2B_STATUS)) return { error: "Estado no válido." };
+  try {
+    const r = await setB2bStatus(String(form.get("id")), status, staff.email);
+    await logEvent("pedido_b2b_estado", "b2b", r.id, { a: status, por: staff.email });
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  refresh();
+  return { ok: `Estado: ${B2B_STATUS[status].label}.` };
+}

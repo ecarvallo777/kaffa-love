@@ -4,6 +4,7 @@ import { BUSINESS } from "@/lib/legal";
 import { Suspense } from "react";
 import { getCatalog } from "@/lib/catalog";
 import { categoryHref, topCategories } from "@/lib/catalog-utils";
+import { getB2bConfig } from "@/lib/b2b";
 import { Wordmark } from "@/components/wordmark";
 
 export function SiteFooter() {
@@ -22,6 +23,7 @@ export function SiteFooter() {
           <ul className="mt-4 space-y-2 text-sm">
             <Suspense>
               <CategoryLinks />
+              <B2bLink />
             </Suspense>
           </ul>
         </div>
@@ -64,4 +66,17 @@ async function CategoryLinks() {
       </Link>
     </li>
   ));
+}
+
+/** Enlace a la venta a cafeterías, solo si la página está publicada */
+async function B2bLink() {
+  const { active, prices } = await getB2bConfig();
+  if (!active || !prices.length) return null;
+  return (
+    <li>
+      <Link href="/cafeterias" className="text-ink-soft hover:text-ink">
+        Para cafeterías
+      </Link>
+    </li>
+  );
 }
