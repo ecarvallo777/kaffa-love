@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireStaff } from "@/lib/auth";
-import { B2B_STATUS, b2bLabel, getB2bConfig, getB2bRequests, type B2bStatus } from "@/lib/b2b";
+import { B2B_STATUS, b2bLabel, getB2bConfig, getB2bRequests, type B2bRequest, type B2bStatus } from "@/lib/b2b";
+import { splitAddress } from "@/lib/b2b-orders";
+import { REGIONES } from "@/lib/chile";
 import { getCatalog } from "@/lib/catalog";
 import { clp, displayName } from "@/lib/catalog-utils";
 import { getProductCosts } from "@/lib/costs";
@@ -10,7 +12,7 @@ import { grindLabel } from "@/lib/grinds";
 import { getSettings } from "@/lib/settings";
 import { ActionForm } from "@/components/admin/action-form";
 import { Card, Empty, Field, PageHeader, Pill, Table, btn, field } from "@/components/admin/ui";
-import { saveB2bConfigAction, setB2bStatusAction } from "./actions";
+import { createB2bOrderAction, saveB2bConfigAction, setB2bStatusAction } from "./actions";
 
 export const metadata = { title: "Cafeterías" };
 
@@ -32,7 +34,7 @@ export default async function CafeteriasAdminPage() {
         description="Venta por kilo a cafeterías, con factura y pago por transferencia. Los pedidos llegan desde kaffalove.cl/cafeterias y se confirman a mano: no reservan stock ni se cobran solos."
       />
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_1.3fr]">
+      <div className="flex flex-col-reverse gap-6">
         <Card
           title="Precios y condiciones"
           actions={
@@ -143,18 +145,27 @@ export default async function CafeteriasAdminPage() {
                     <td className="tabular-nums">{r.quote.kg}</td>
                     <td className="tabular-nums">{clp(r.quote.totalClp)}</td>
                     <td>
-                      <ActionForm action={setB2bStatusAction} className="flex items-center gap-2">
-                        <input type="hidden" name="id" value={r.id} />
-                        <Pill tone={B2B_STATUS[r.status].tone}>{B2B_STATUS[r.status].label}</Pill>
-                        <select name="status" defaultValue={r.status} className="h-9 rounded-lg border border-line bg-white px-2 text-xs">
-                          {(Object.keys(B2B_STATUS) as B2bStatus[]).map((s) => (
-                            <option key={s} value={s}>
-                              {B2B_STATUS[s].label}
-                            </option>
-                          ))}
-                        </select>
-                        <button className="text-xs underline underline-offset-4">Cambiar</button>
-                      </ActionForm>
+                      {r.orderId ? (
+                        <Link href={`/admin/pedidos/${r.orderId}`} className="font-medium underline underline-offset-4">
+                          Pedido #{String(r.orderNumber).padStart(5, "0")} →
+                        </Link>
+                      ) : (
+                        <div className="space-y-2">
+                          <ActionForm action={setB2bStatusAction} className="flex items-center gap-2">
+                            <input type="hidden" name="id" value={r.id} />
+                            <Pill tone={B2B_STATUS[r.status].tone}>{B2B_STATUS[r.status].label}</Pill>
+                            <select name="status" defaultValue={r.status} className="h-9 rounded-lg border border-line bg-white px-2 text-xs">
+                              {(["nueva", "confirmada", "descartada"] as B2bStatus[]).map((s) => (
+                                <option key={s} value={s}>
+                                  {B2B_STATUS[s].label}
+                                </option>
+                              ))}
+                            </select>
+                            <button className="text-xs underline underline-offset-4">Cambiar</button>
+                          </ActionForm>
+                          {r.status !== "descartada" && <CreateOrderForm r={r} />}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -164,5 +175,44 @@ export default async function CafeteriasAdminPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Cuando llega la transferencia: crea el pedido pagado (despacho con calle y número separados para Blue Express) */
+function CreateOrderForm({ r }: { r: B2bRequest }) {
+  const a = splitAddress(r.deliveryAddress || r.business.address);
+  return (
+    <details className="rounded-xl border border-line bg-paper/60 p-3">
+      <summary className="cursor-pointer text-sm font-medium">Crear pedido (transferencia recibida)</summary>
+      <ActionForm action={createB2bOrderAction} confirm={`¿Llegó la transferencia de ${r.business.name}? Se crea el pedido como pagado.`} className="mt-3 space-y-3">
+        <input type="hidden" name="id" value={r.id} />
+        {r.delivery === "despacho" ? (
+          <>
+            <div className="grid grid-cols-[1fr_6rem] gap-2">
+              <Field label="Calle"><input name="street" required defaultValue={a.street} className={field} /></Field>
+              <Field label="Número"><input name="number" required defaultValue={a.number} className={field} /></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Depto u oficina"><input name="apartment" defaultValue={a.apartment} className={field} /></Field>
+              <Field label="Comuna"><input name="commune" required defaultValue={r.business.commune} className={field} /></Field>
+            </div>
+            <Field label="Región">
+              <select name="region" defaultValue={r.business.region} className={field}>
+                {REGIONES.map((x) => (
+                  <option key={x} value={x}>{x}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Despacho cobrado (con IVA)" hint={r.quote.freeShipping ? "Gratis por ser 5 kg o más en la RM" : "Lo que calculó la página; cámbialo si acordaron otro"}>
+              <input name="shippingClp" inputMode="numeric" defaultValue={r.quote.shippingClp ?? 0} className={field} />
+            </Field>
+          </>
+        ) : (
+          <p className="text-xs text-ink-soft">Retiro en tienda, sin costo.</p>
+        )}
+        <p className="text-xs text-ink-mute">Total de la solicitud: {clp(r.quote.totalClp)}. El pedido queda pagado, sin comisión de Mercado Pago y con canal «Cafeterías».</p>
+        <button className={btn.primary}>Crear pedido pagado</button>
+      </ActionForm>
+    </details>
   );
 }

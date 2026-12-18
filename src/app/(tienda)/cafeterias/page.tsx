@@ -94,10 +94,10 @@ export default async function CafeteriasPage() {
         })}
       </div>
 
-      <section id="pedido" className="mt-16 grid gap-10 lg:grid-cols-[1fr_1.4fr]">
+      <section id="pedido" className="mt-16">
         <div>
           <h2 className="font-display text-3xl font-light">Haz tu pedido</h2>
-          <div className="mt-4 space-y-4 leading-relaxed text-ink-soft">
+          <div className="mt-4 max-w-3xl space-y-3 leading-relaxed text-ink-soft">
             <p>Elige los kilos y la molienda de cada café y deja los datos de facturación.</p>
             <p>
               Te confirmamos disponibilidad y fecha de entrega en un día hábil, por correo o WhatsApp, junto con los datos para la
@@ -106,13 +106,15 @@ export default async function CafeteriasPage() {
             <p>¿Quieres probar antes? Escríbenos y coordinamos una muestra.</p>
           </div>
         </div>
-        <B2bForm
-          coffees={formCoffees}
-          terms={{ volumeKg: config.volumeKg, freeShippingKg: config.freeShippingKg, ivaPct: settings.ivaPct, prices: coffees.map((c) => c.price) }}
-          shippingRates={settings.shippingRates}
-          communeRates={settings.communeRates}
-          pickups={pickups}
-        />
+        <div className="mt-8">
+          <B2bForm
+            coffees={formCoffees}
+            terms={{ volumeKg: config.volumeKg, freeShippingKg: config.freeShippingKg, ivaPct: settings.ivaPct, prices: coffees.map((c) => c.price) }}
+            shippingRates={settings.shippingRates}
+            communeRates={settings.communeRates}
+            pickups={pickups}
+          />
+        </div>
       </section>
     </div>
   );

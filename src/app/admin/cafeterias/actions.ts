@@ -4,6 +4,8 @@ import { refresh, updateTag } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { B2B_STATUS, getB2bConfig, saveB2bConfig, setB2bStatus, type B2bConfig, type B2bStatus } from "@/lib/b2b";
 import { logEvent } from "@/lib/events";
+import { createOrderFromB2b } from "@/lib/b2b-orders";
+import { clp } from "@/lib/catalog-utils";
 import type { ActionResult } from "@/components/admin/action-form";
 
 const int = (v: FormDataEntryValue | null) => Math.round(Number(String(v ?? "").replace(/\D/g, "")) || 0);
@@ -42,4 +44,22 @@ export async function setB2bStatusAction(_prev: ActionResult, form: FormData): P
   }
   refresh();
   return { ok: `Estado: ${B2B_STATUS[status].label}.` };
+}
+
+export async function createB2bOrderAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const staff = await requireStaff(["admin"]);
+  const s = (k: string) => String(form.get(k) ?? "");
+  try {
+    const r = await createOrderFromB2b({
+      requestId: s("id"),
+      address: form.has("street") ? { street: s("street"), number: s("number"), apartment: s("apartment"), commune: s("commune"), region: s("region") } : null,
+      shippingClp: int(form.get("shippingClp")),
+      by: staff.email,
+    });
+    refresh();
+    const diff = r.total !== r.expected ? ` Ojo: el total (${clp(r.total)}) es distinto al de la solicitud (${clp(r.expected)}); revisa el despacho.` : "";
+    return { ok: `Pedido #${String(r.number).padStart(5, "0")} creado como pagado por ${clp(r.total)}. Sigue en Admin → Pedidos.${diff}` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

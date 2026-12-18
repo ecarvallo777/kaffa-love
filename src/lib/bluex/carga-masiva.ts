@@ -70,6 +70,12 @@ export async function getShipmentsToCreate(): Promise<BulkRow[]> {
   const orders = (data ?? []) as unknown as ShipOrder[];
   if (!orders.length) return [];
   const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+  // Productos que no están en el catálogo público (por ejemplo las bolsas de 1 kg para cafeterías): peso y medidas desde la base
+  const missing = [...new Set(orders.flatMap((o) => o.order_items.map((i) => i.product_id)))].filter((id) => !catalog.products.some((p) => p.id === id));
+  const { data: hidden } = missing.length
+    ? await createAdminClient().from("products").select("id, type, weight_g, length_cm, width_cm, height_cm").in("id", missing)
+    : { data: [] };
+  const products = [...catalog.products, ...((hidden ?? []) as typeof catalog.products)];
 
   return orders.map((o) => {
     const a = o.shipping_address ?? {};
@@ -86,7 +92,7 @@ export async function getShipmentsToCreate(): Promise<BulkRow[]> {
     if (!commune) warnings.push(`Comuna «${a.commune ?? "—"}» no está en la lista de Blue Express: elígela en el archivo.`);
     const value = o.order_items.reduce((s, i) => s + i.unit_price_clp * i.quantity, 0);
     if (value > COVER_CLP) warnings.push(`Valor sobre ${COVER_CLP.toLocaleString("es-CL")}: sin seguro Blue Express cubre hasta ese monto (cambia Garantía a «Sí» si quieres asegurarlo).`);
-    const pack = choosePackage(parcelItems(o.order_items.map((i) => ({ productId: i.product_id, qty: i.quantity })), catalog.products, catalog.bundleItems), settings.boxes);
+    const pack = choosePackage(parcelItems(o.order_items.map((i) => ({ productId: i.product_id, qty: i.quantity })), products, catalog.bundleItems), settings.boxes);
     if (pack.oversize) warnings.push("No cabe en ninguna caja: revisa si va en dos paquetes.");
     const description = o.order_items.map((i) => `${i.quantity > 1 ? `${i.quantity}x ` : ""}${i.product_name}`).join(", ");
 

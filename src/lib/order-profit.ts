@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { PAID_STATUSES } from "@/lib/admin-data";
 import { getProductCosts } from "@/lib/costs";
 import { getSettings, shippingQuote } from "@/lib/settings";
-import { makeCostResolver } from "@/lib/profit";
+import { commissionPct, makeCostResolver } from "@/lib/profit";
 import { parcelItems, parcelSize } from "@/lib/shipping";
 
 /*
@@ -23,6 +23,8 @@ export type ProfitOrder = {
   total_clp: number;
   shipping_clp: number;
   shipping_address: { region?: string; commune?: string } | null;
+  /** null = pagado por transferencia (sin comisión); undefined = no consultado */
+  mp_payment_id?: string | null;
   order_items: { product_id: string; unit_price_clp: number; quantity: number }[];
 };
 
@@ -75,8 +77,7 @@ export async function getOrderProfits(orders: ProfitOrder[]): Promise<Map<string
       if (c === null) missingCost = true;
       else productCost += c * i.quantity;
     }
-    const pct = o.channel === "feria" ? settings.mpFeriaPct : settings.mpTiendaPct;
-    const commission = (o.total_clp * pct) / 100;
+    const commission = (o.total_clp * commissionPct(o, settings)) / 100;
 
     let shippingPaid = 0;
     if (free.includes(o)) {

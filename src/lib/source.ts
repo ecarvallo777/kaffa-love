@@ -39,6 +39,7 @@ const NAMES: Record<string, string> = {
   buscador: "Otros buscadores",
   whatsapp: "WhatsApp",
   correo: "Correos",
+  cafeteria: "Cafeterías",
   otro_sitio: "Otros sitios",
   directo: "Directo o sin dato",
 };

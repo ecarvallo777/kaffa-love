@@ -39,7 +39,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
 
   let query = createAdminClient()
     .from("orders")
-    .select("id, number, channel, status, delivery, tracking_number, total_clp, shipping_clp, shipping_address, created_at, customers (name, email), order_items (product_id, unit_price_clp, quantity)")
+    .select("id, number, channel, status, delivery, tracking_number, total_clp, shipping_clp, shipping_address, mp_payment_id, created_at, customers (name, email), order_items (product_id, unit_price_clp, quantity)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (STATUS_GROUPS[filter]) query = query.in("status", STATUS_GROUPS[filter]);

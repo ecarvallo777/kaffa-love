@@ -31,6 +31,8 @@ export type SaleOrder = {
   paid_at: string | null;
   customer_id: string | null;
   fair_session_id: string | null;
+  /** null en un pedido online = pagado por transferencia (venta a cafeterías): sin comisión de Mercado Pago */
+  mp_payment_id?: string | null;
   shipping_address: { commune?: string; region?: string } | null;
   order_items: SaleItem[];
 };
@@ -40,7 +42,7 @@ export async function getPaidOrders(fromIso: string, toIso: string): Promise<Sal
   const { data, error } = await createAdminClient()
     .from("orders")
     .select(
-      "id, number, channel, status, delivery, subtotal_clp, shipping_clp, total_clp, created_at, paid_at, customer_id, fair_session_id, shipping_address, order_items (product_id, product_name, unit_price_clp, quantity, grind)",
+      "id, number, channel, status, delivery, subtotal_clp, shipping_clp, total_clp, created_at, paid_at, customer_id, fair_session_id, mp_payment_id, shipping_address, order_items (product_id, product_name, unit_price_clp, quantity, grind)",
     )
     .in("status", PAID_STATUSES)
     .gte("created_at", fromIso)
@@ -100,6 +102,16 @@ export type ProfitBreakdown = {
   missingCost: string[];
 };
 
+/**
+ * Comisión de Mercado Pago que pagó un pedido: Point en feria, Checkout Pro online.
+ * Un pedido online pagado sin pago de Mercado Pago (mp_payment_id null) se pagó por transferencia: sin comisión.
+ * Si el dato no vino en la consulta (undefined) se asume Mercado Pago.
+ */
+export function commissionPct(o: { channel: string; mp_payment_id?: string | null }, s: Pick<Settings, "mpFeriaPct" | "mpTiendaPct">) {
+  if (o.channel === "feria") return s.mpFeriaPct;
+  return o.mp_payment_id === null ? 0 : s.mpTiendaPct;
+}
+
 export function computeProfit(opts: {
   orders: SaleOrder[];
   settings: Pick<Settings, "ivaPct" | "mpFeriaPct" | "mpTiendaPct">;
@@ -116,8 +128,7 @@ export function computeProfit(opts: {
   for (const o of orders) {
     const products = o.order_items.reduce((s, i) => s + i.unit_price_clp * i.quantity, 0);
     gross += products;
-    const pct = o.channel === "feria" ? settings.mpFeriaPct : settings.mpTiendaPct;
-    commission += (o.total_clp * pct) / 100;
+    commission += (o.total_clp * commissionPct(o, settings)) / 100;
     for (const i of o.order_items) {
       units += i.quantity;
       const c = costOf(i.product_id);

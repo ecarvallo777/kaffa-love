@@ -67,6 +67,9 @@ export type B2bRequest = {
   notes: string;
   /** Cambios de estado (quién y cuándo) */
   history: { at: string; status: B2bStatus; by: string }[];
+  /** Pedido de la tienda creado al recibir la transferencia (desde ahí sigue en Admin → Pedidos) */
+  orderId?: string;
+  orderNumber?: number;
 };
 
 export const b2bLabel = (n: number) => `C-${String(n).padStart(3, "0")}`;
@@ -105,4 +108,18 @@ export async function setB2bStatus(id: string, status: B2bStatus, by: string) {
 export async function recentRequestsFrom(email: string) {
   const since = Date.now() - 86400_000;
   return (await getB2bRequests()).filter((r) => r.contact.email === email && new Date(r.createdAt).getTime() > since).length;
+}
+
+/** Marca la solicitud con el pedido creado para ella (y la deja confirmada) */
+export async function linkB2bOrder(id: string, orderId: string, orderNumber: number, by: string) {
+  const all = await getB2bRequests();
+  const r = all.find((x) => x.id === id);
+  if (!r) throw new Error("No se encontró la solicitud.");
+  r.orderId = orderId;
+  r.orderNumber = orderNumber;
+  if (r.status === "nueva") {
+    r.status = "confirmada";
+    r.history.push({ at: new Date().toISOString(), status: "confirmada", by });
+  }
+  await writeConfigJson(REQUESTS, all);
 }
