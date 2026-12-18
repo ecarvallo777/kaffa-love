@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import type { Grind } from "@/lib/catalog-types";
-import { b2bQuote, type B2bTerms } from "@/lib/b2b-quote";
+import { b2bQuote, formatRut, normalizeRut, type B2bTerms } from "@/lib/b2b-quote";
+import { COMUNAS, matchComuna } from "@/lib/comunas";
 import { clp } from "@/lib/catalog-utils";
 import { REGIONES } from "@/lib/chile";
 import { GRINDS } from "@/lib/grinds";
@@ -49,13 +50,14 @@ export function B2bForm({
 }) {
   const last = (id: string) => account?.lines.find((l) => l.productId === id);
   const [kg, setKg] = useState<Record<string, number>>(() =>
-    Object.fromEntries(coffees.map((c, i) => [c.productId, account ? (last(c.productId)?.kg ?? 0) : i === 0 ? 1 : 0])),
+    Object.fromEntries(coffees.map((c) => [c.productId, last(c.productId)?.kg ?? 0])),
   );
   const [grind, setGrind] = useState<Record<string, Grind>>(() => Object.fromEntries(coffees.map((c) => [c.productId, last(c.productId)?.grind ?? ("grano" as Grind)])));
-  const [d, setD] = useState<Draft>(account?.draft ?? empty);
+  const [d, setD] = useState<Draft>(() => (account ? { ...account.draft, commune: matchComuna(account.draft.region, account.draft.commune) ?? "" } : empty));
   const [delivery, setDelivery] = useState<"despacho" | "retiro">(account?.delivery ?? "despacho");
   const [pickupId, setPickupId] = useState(account?.pickupId && pickups.some((p) => p.id === account.pickupId) ? account.pickupId : (pickups[0]?.id ?? ""));
   const [error, setError] = useState<string | null>(null);
+  const [rutError, setRutError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof typeof empty, v: string) => setD((x) => ({ ...x, [k]: v }));
@@ -69,6 +71,11 @@ export function B2bForm({
     e.preventDefault();
     setError(null);
     if (!quote.kg) return setError("Elige al menos 1 kg de café.");
+    if (!normalizeRut(d.rut)) {
+      setRutError("El RUT no es válido: revisa el dígito verificador.");
+      return setError("Revisa el RUT de la empresa.");
+    }
+    if (!d.commune) return setError("Elige la comuna.");
     const website = String(new FormData(e.currentTarget).get("website") ?? "");
     start(async () => {
       const res = await submitB2bOrder({ ...d, delivery, pickupId: delivery === "retiro" ? pickupId : null, lines: quote.lines.map(({ productId, kg, grind }) => ({ productId, kg, grind })), website });
@@ -112,27 +119,18 @@ export function B2bForm({
             <legend className="px-1 font-display text-xl">Café</legend>
             <div className="space-y-4">
               {coffees.map((c) => (
-                <div key={c.productId} className="grid grid-cols-[6rem_1fr] items-end gap-3 sm:grid-cols-[1fr_5.5rem_12.5rem]">
+                <div key={c.productId} className="grid grid-cols-[auto_1fr] items-end gap-3 sm:grid-cols-[1fr_auto_11rem]">
                   <p className="col-span-2 font-medium sm:col-span-1 sm:pb-3">{c.name}</p>
-                  <label className="block">
+                  <div>
                     <span className="mb-1 block text-xs text-ink-mute">Kilos</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={1}
-                      inputMode="numeric"
-                      value={kg[c.productId] ?? 0}
-                      onChange={(e) => setKg((x) => ({ ...x, [c.productId]: Math.max(0, Math.min(100, Math.floor(Number(e.target.value) || 0))) }))}
-                      className={input}
-                    />
-                  </label>
+                    <KgStepper name={c.name} kg={kg[c.productId] ?? 0} setKg={(n) => setKg((x) => ({ ...x, [c.productId]: Math.max(0, Math.min(100, n)) }))} />
+                  </div>
                   <label className="block">
                     <span className="mb-1 block text-xs text-ink-mute">Molienda</span>
                     <select value={grind[c.productId]} onChange={(e) => setGrind((x) => ({ ...x, [c.productId]: e.target.value as Grind }))} className={input}>
                       {GRINDS.map((g) => (
                         <option key={g.value} value={g.value}>
-                          {g.label} {g.value !== "grano" ? `(${g.methods})` : ""}
+                          {g.value === "grano" ? g.label : `${g.label} · ${g.methods.split(" · ")[0]}`}
                         </option>
                       ))}
                     </select>
@@ -185,7 +183,22 @@ export function B2bForm({
                 <input required maxLength={120} autoComplete="organization" value={d.name} onChange={(e) => set("name", e.target.value)} className={input} />
               </Field>
               <Field label="RUT de la empresa">
-                <input required maxLength={14} placeholder="76.123.456-7" value={d.rut} onChange={(e) => set("rut", e.target.value)} className={input} />
+                <input
+                  required
+                  maxLength={12}
+                  inputMode="text"
+                  autoComplete="off"
+                  placeholder="76.123.456-7"
+                  value={d.rut}
+                  onChange={(e) => {
+                    set("rut", formatRut(e.target.value));
+                    setRutError(null);
+                  }}
+                  onBlur={() => setRutError(d.rut && !normalizeRut(d.rut) ? "El RUT no es válido: revisa el dígito verificador." : null)}
+                  aria-invalid={!!rutError}
+                  className={`${input} ${rutError ? "border-danger" : ""}`}
+                />
+                {rutError && <span className="mt-1 block text-xs text-danger-deep">{rutError}</span>}
               </Field>
               <Field label="Giro">
                 <input required maxLength={120} placeholder="Cafetería" value={d.giro} onChange={(e) => set("giro", e.target.value)} className={input} />
@@ -194,7 +207,15 @@ export function B2bForm({
                 <input required maxLength={160} autoComplete="street-address" value={d.address} onChange={(e) => set("address", e.target.value)} className={input} />
               </Field>
               <Field label="Región">
-                <select required value={d.region} onChange={(e) => set("region", e.target.value)} className={input}>
+                <select
+                  required
+                  value={d.region}
+                  onChange={(e) => {
+                    const region = e.target.value;
+                    setD((x) => ({ ...x, region, commune: matchComuna(region, x.commune) ?? "" }));
+                  }}
+                  className={input}
+                >
                   {REGIONES.map((r) => (
                     <option key={r} value={r}>
                       {r}
@@ -203,7 +224,16 @@ export function B2bForm({
                 </select>
               </Field>
               <Field label="Comuna">
-                <input required maxLength={60} autoComplete="address-level2" value={d.commune} onChange={(e) => set("commune", e.target.value)} className={input} />
+                <select required value={d.commune} onChange={(e) => set("commune", e.target.value)} autoComplete="address-level2" className={input}>
+                  <option value="" disabled>
+                    Elige la comuna
+                  </option>
+                  {((COMUNAS as Record<string, string[]>)[d.region] ?? []).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </Field>
             </div>
           </fieldset>
@@ -278,6 +308,24 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between gap-3">
       <dt className="text-ink-soft">{label}</dt>
       <dd>{value}</dd>
+    </div>
+  );
+}
+
+/** Cantidad con botones − y +, como en «Agregar al carrito» (sin escribir números) */
+function KgStepper({ name, kg, setKg }: { name: string; kg: number; setKg: (n: number) => void }) {
+  const btn = "grid size-10 place-items-center rounded-full text-lg transition-colors hover:bg-paper-2 disabled:opacity-30 disabled:hover:bg-transparent";
+  return (
+    <div className="flex h-12 items-center rounded-full border border-line px-1">
+      <button type="button" className={btn} onClick={() => setKg(kg - 1)} disabled={kg <= 0} aria-label={`Quitar 1 kg de ${name}`}>
+        −
+      </button>
+      <span className="w-9 text-center tabular-nums" aria-live="polite" aria-label={`${kg} kg de ${name}`}>
+        {kg}
+      </span>
+      <button type="button" className={btn} onClick={() => setKg(kg + 1)} disabled={kg >= 100} aria-label={`Agregar 1 kg de ${name}`}>
+        +
+      </button>
     </div>
   );
 }

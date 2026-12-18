@@ -72,7 +72,8 @@ export function b2bQuote(
 /** RUT chileno con dígito verificador válido; devuelve el RUT con formato 12.345.678-9 o null */
 export function normalizeRut(input: string): string | null {
   const clean = input.replace(/[^0-9kK]/g, "").toUpperCase();
-  if (clean.length < 2 || clean.length > 9) return null;
+  // Mínimo 7 dígitos antes del guion (1.000.000): un RUT más corto no es de una empresa ni de una persona real
+  if (clean.length < 8 || clean.length > 9) return null;
   const body = clean.slice(0, -1);
   const dv = clean.slice(-1);
   if (!/^\d+$/.test(body)) return null;
@@ -85,5 +86,18 @@ export function normalizeRut(input: string): string | null {
   const r = 11 - (sum % 11);
   const expected = r === 11 ? "0" : r === 10 ? "K" : String(r);
   if (dv !== expected) return null;
-  return `${Number(body).toLocaleString("es-CL")}-${dv}`;
+  return `${String(Number(body)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${dv}`;
+}
+
+/**
+ * Formato del RUT mientras se escribe: deja solo números y K, y pone puntos y guion
+ * («760864285» → «76.086.428-5»). El dígito verificador se revisa aparte (normalizeRut).
+ */
+export function formatRut(input: string): string {
+  const clean = input.replace(/[^0-9kK]/g, "").toUpperCase().slice(0, 9);
+  // La K solo puede ir al final
+  const body = clean.slice(0, -1).replace(/K/g, "");
+  const dv = clean.slice(-1);
+  if (clean.length < 2) return clean;
+  return `${body.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${dv}`;
 }

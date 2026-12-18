@@ -5,6 +5,7 @@ import { b2bQuote, normalizeRut, type B2bLine } from "@/lib/b2b-quote";
 import { getCatalog } from "@/lib/catalog";
 import { displayName, clp } from "@/lib/catalog-utils";
 import { REGIONES } from "@/lib/chile";
+import { matchComuna } from "@/lib/comunas";
 import { emailLayout, escapeHtml, sendEmail } from "@/lib/email";
 import { logEvent } from "@/lib/events";
 import { grindLabel } from "@/lib/grinds";
@@ -60,6 +61,10 @@ export async function submitB2bOrder(input: B2bOrderInput): Promise<B2bOrderResu
       return { ok: false, error: "Completa todos los datos de facturación y contacto." };
     if (!business.rut) return { ok: false, error: "El RUT no es válido. Revisa el dígito verificador." };
     if (!(REGIONES as readonly string[]).includes(business.region)) return { ok: false, error: "Elige la región." };
+    // La comuna se guarda como en la lista (nunca «PROVIDENCIA» o «Probidencia»)
+    const commune = matchComuna(business.region, business.commune);
+    if (!commune) return { ok: false, error: "Elige la comuna de la lista." };
+    business.commune = commune;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) return { ok: false, error: "El correo no es válido." };
     if (contact.phone.replace(/\D/g, "").length < 8) return { ok: false, error: "El WhatsApp no es válido." };
 
