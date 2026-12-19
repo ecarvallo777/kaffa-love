@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 /** Menú del admin agrupado por área. El orden de los grupos sigue el día a día: vender, catálogo, bodega. */
 const GROUPS = [
-  { label: "Inicio", items: [["/admin", "Resumen"], ["/admin/tareas", "Tareas"]] },
+  { label: "Inicio", items: [["/admin", "Resumen"], ["/admin/tareas", "Tareas"], ["/admin/asistente", "Asistente"]] },
   { label: "Finanzas", items: [["/admin/reportes", "Reportes"], ["/admin/gastos", "Gastos"]] },
   { label: "Ventas", items: [["/admin/pedidos", "Pedidos"], ["/admin/clientes", "Clientes"], ["/admin/mensajes", "Mensajes"], ["/admin/cafeterias", "Cafeterías"], ["/admin/ferias", "Ferias"]] },
   { label: "Catálogo", items: [["/admin/productos", "Productos"], ["/admin/precios", "Precios"], ["/admin/recetas", "Recetas"], ["/admin/resenas", "Reseñas"]] },

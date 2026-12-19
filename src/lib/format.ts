@@ -104,6 +104,7 @@ export const EVENT_LABELS: Record<string, string> = {
   carga_masiva_bx: "Carga masiva de Blue Express descargada",
   pedido_b2b: "Pedido de cafetería recibido",
   pedido_b2b_estado: "Pedido de cafetería: cambio de estado",
+  asistente_pregunta: "Pregunta al Asistente",
   tarea_creada: "Tarea agregada",
   tarea_editada: "Tarea editada",
   tarea_lista: "Tarea lista",
