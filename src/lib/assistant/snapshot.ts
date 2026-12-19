@@ -31,7 +31,7 @@ export const TABLES: Table[] = [
       ["type", "TEXT", "cafe | accesorio | promocion | preparado (bebidas de feria)"],
       ["price_clp", "INTEGER", "precio de venta al público con IVA"],
       ["cost_clp", "INTEGER", "costo unitario neto actual (NULL si falta); en promociones es NULL: ver bundle_items"],
-      ["stock", "INTEGER", ""],
+      ["stock", "INTEGER", "solo vale si track_stock = 1. Las promociones no llevan stock propio (stock 0): su disponibilidad es la de sus productos en bundle_items"],
       ["track_stock", "INTEGER", "1 si controla stock"],
       ["low_stock_threshold", "INTEGER", ""],
       ["visible_online", "INTEGER", "1 si se ve en la tienda"],
@@ -124,7 +124,7 @@ export const TABLES: Table[] = [
       ["type", "TEXT", ""],
       ["entity", "TEXT", "order, product, customer…"],
       ["entity_id", "TEXT", ""],
-      ["data", "TEXT", "JSON: usa json_extract(data, '$.clave')"],
+      ["data", "TEXT", "JSON: usa json_extract(data, '$.clave'). En vista_producto y agrego_carrito el producto está en $.product_id (no en entity_id) y el canal de llegada en $.fuente; $.aid identifica al visitante anónimo"],
       ["created_at_cl", "TEXT", ""],
     ],
   },
@@ -286,8 +286,13 @@ export async function getSnapshot(): Promise<{ db: DatabaseSync; loadedAt: numbe
   if (cached && Date.now() - cached.at < TTL) return { db: cached.db, loadedAt: cached.at };
   loading ??= build().finally(() => (loading = null));
   const db = await loading;
-  cached?.db.close();
-  cached = { db, at: Date.now() };
+  // Claude puede pedir varias consultas a la vez: todas esperan la misma carga, y solo la
+  // primera reemplaza la copia. La anterior se cierra un minuto después, cuando ya nadie la usa.
+  if (cached?.db !== db) {
+    const old = cached?.db;
+    cached = { db, at: Date.now() };
+    if (old) setTimeout(() => old.close(), 60_000).unref?.();
+  }
   return { db, loadedAt: cached.at };
 }
 
@@ -300,15 +305,23 @@ export async function runQuery(sql: string): Promise<{ rows: Row[]; truncated: b
   if (q.includes(";")) return { error: "Una sola consulta, sin punto y coma." };
   // Una recursión sin fin dejaría colgado el servidor
   if (/\brecursive\b/i.test(q)) return { error: "No se permiten consultas recursivas." };
-  const { db } = await getSnapshot();
-  try {
-    const rows: Row[] = [];
-    for (const r of db.prepare(q).iterate()) {
-      if (rows.length >= MAX_ROWS) return { rows, truncated: true };
-      rows.push({ ...(r as Row) });
+  for (let attempt = 0; ; attempt++) {
+    const { db } = await getSnapshot();
+    try {
+      const rows: Row[] = [];
+      for (const r of db.prepare(q).iterate()) {
+        if (rows.length >= MAX_ROWS) return { rows, truncated: true };
+        rows.push({ ...(r as Row) });
+      }
+      return { rows, truncated: false };
+    } catch (e) {
+      const message = (e as Error).message;
+      // Copia cerrada: se descarta y se vuelve a cargar una vez
+      if (/not open/i.test(message) && attempt === 0) {
+        if (cached?.db === db) cached = null;
+        continue;
+      }
+      return { error: message };
     }
-    return { rows, truncated: false };
-  } catch (e) {
-    return { error: (e as Error).message };
   }
 }
