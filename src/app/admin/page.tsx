@@ -13,6 +13,8 @@ import { getSettings } from "@/lib/settings";
 import { getProductCosts } from "@/lib/costs";
 import { Card, Empty, PageHeader, Pill, Stat, StatusPill } from "@/components/admin/ui";
 import { F29Banner } from "@/components/admin/f29";
+import { requireStaff } from "@/lib/auth";
+import { fmtDue, getTasks, getTeam, todayChile } from "@/lib/tasks";
 
 export default async function AdminHome() {
   await connection();
@@ -23,7 +25,7 @@ export default async function AdminHome() {
   const week = daysAgoIso(7);
   const month = daysAgoIso(30);
 
-  const [salesToday, salesWeek, toPrepare, alerts, low, recent, settingsFile, pickups, settings, costs, sellable, lastBackup] = await Promise.all([
+  const [salesToday, salesWeek, toPrepare, alerts, low, recent, settingsFile, pickups, settings, costs, sellable, lastBackup, tasks, team, me] = await Promise.all([
     salesSince(today),
     salesSince(week),
     db.from("orders").select("id", { count: "exact", head: true }).eq("channel", "online").in("status", ["pagado", "en_preparacion"]),
@@ -37,7 +39,14 @@ export default async function AdminHome() {
     db.from("products").select("id").eq("active", true).neq("type", "promocion"),
     // El Apps Script de Google Drive lo descarga cada lunes (docs/PRODUCCION.md, 7.4)
     db.from("events").select("id", { count: "exact", head: true }).eq("type", "respaldo_descargado").gte("created_at", daysAgoIso(8)),
+    getTasks(),
+    getTeam(),
+    requireStaff(["admin"]),
   ]);
+  const today_ = todayChile();
+  const urgent = tasks.filter((t) => t.status !== "lista" && t.due && t.due <= today_);
+  const openTasks = tasks.filter((t) => t.status !== "lista").length;
+  const teamNames = Object.fromEntries(team.map((p) => [p.id, p.name]));
   const withoutCost = (sellable.data ?? []).filter((p) => costs[p.id] === undefined).length;
 
   const setup = [
@@ -106,6 +115,26 @@ export default async function AdminHome() {
         </Card>
 
         <div className="space-y-6">
+          <Card title="Tareas" actions={<Link href="/admin/tareas" className="text-sm text-ink-soft hover:text-ink">Ver todas ({openTasks}) →</Link>}>
+            {urgent.length ? (
+              <ul className="space-y-2 text-sm">
+                {urgent.slice(0, 6).map((t) => (
+                  <li key={t.id}>
+                    <Link href={t.assignee === me.userId ? "/admin/tareas?ver=mias" : "/admin/tareas"} className="flex items-baseline justify-between gap-3 rounded-xl p-2 hover:bg-paper-2/60">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{t.title}</span>
+                        <span className="text-xs text-ink-mute">{t.assignee ? (teamNames[t.assignee] ?? "—") : "Sin asignar"}</span>
+                      </span>
+                      <Pill tone={t.due! < today_ ? "bad" : "wait"}>{t.due! < today_ ? `Atrasada · ${fmtDue(t.due!)}` : "Hoy"}</Pill>
+                    </Link>
+                  </li>
+                ))}
+                {urgent.length > 6 && <li className="px-2 text-xs text-ink-mute">y {urgent.length - 6} más</li>}
+              </ul>
+            ) : (
+              <p className="text-sm text-ink-soft">{openTasks ? `Nada vence hoy. Hay ${openTasks} pendiente${openTasks === 1 ? "" : "s"}.` : "No hay tareas pendientes."}</p>
+            )}
+          </Card>
           <Card title="Requiere atención">
             {alerts.data?.length ? (
               <ul className="space-y-3 text-sm">
