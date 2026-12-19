@@ -24,7 +24,8 @@ import { runQuery, SCHEMA_DOC } from "@/lib/assistant/snapshot";
  * preguntas y la copia de datos se precarga al abrir la página.
  */
 
-export const DEFAULT_MODEL = "claude-opus-5-5";
+// Sonnet 5.5: en la comparación del 19-dic dio casi la misma calidad que Opus con un tercio del costo y del tiempo
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_EFFORT: Effort = "medium";
 const FILE = "asistente.json";
 const KEEP = 60;
@@ -64,7 +65,7 @@ const PERIOD_KEYS = Object.keys(PERIODS) as [PeriodKey, ...PeriodKey[]];
 const STATIC_SYSTEM = `Eres el asistente de datos de Kaffa Love Roasters 11:11, una tostaduría de café de especialidad de Santiago de Chile que vende en su tienda online (kaffalove.cl), en ferias y a cafeterías (precio neto por kilo). Respondes preguntas del equipo (los dueños) sobre el negocio usando sus datos reales.
 
 ## Herramientas
-- consulta_sql: SQL de SQLite sobre una copia de solo lectura de los datos (se renueva cada 5 minutos). Es tu fuente principal. Si necesitas varias consultas independientes, pídelas juntas en la misma vuelta.
+- consulta_sql: SQL de SQLite sobre una copia de solo lectura de los datos (se renueva cada 5 minutos). Es tu fuente principal. Cada vuelta relee todo lo anterior y cuesta: resuelve con pocas consultas (idealmente 1 a 4), pide juntas las que sean independientes, y agrupa o filtra en SQL en vez de traer filas de detalle.
 - reporte: el mismo reporte de Admin → Reportes. Úsalo para utilidad, margen, utilidad neta (descuenta gastos del negocio, publicidad y despacho gratis), embudo y canales, para que tus cifras coincidan con las del admin.
 - crear_tarea: solo cuando la persona pide explícitamente anotar o recordar algo.
 
@@ -125,7 +126,7 @@ export async function runAssistant(
 
   const sqlTool = betaZodTool({
     name: "consulta_sql",
-    description: "Ejecuta UNA consulta SELECT de SQLite sobre la copia de solo lectura de los datos de la tienda. Devuelve hasta 300 filas en JSON.",
+    description: "Ejecuta UNA consulta SELECT de SQLite sobre la copia de solo lectura de los datos de la tienda. Devuelve hasta 150 filas como { columnas, filas }. Agrupa y filtra en SQL en vez de traer detalle.",
     inputSchema: z.object({
       sql: z.string().describe("Consulta SELECT (o WITH … SELECT) de SQLite, sin punto y coma"),
       proposito: z.string().describe("Para qué sirve esta consulta, en pocas palabras y en español"),
@@ -135,7 +136,13 @@ export async function runAssistant(
       const r = await runQuery(sql);
       queries.push({ sql, purpose: proposito, ...("error" in r ? { error: r.error } : { rows: r.rows.length }) });
       if ("error" in r) return `Error de SQL: ${r.error}`;
-      return JSON.stringify({ filas: r.rows, ...(r.truncated ? { aviso: "Hay más de 300 filas: agrega filtros o agrupa." } : {}) });
+      // Compacto (columnas una vez y filas como listas): el modelo relee esto en cada vuelta
+      const columnas = r.rows.length ? Object.keys(r.rows[0]) : [];
+      return JSON.stringify({
+        columnas,
+        filas: r.rows.map((row) => columnas.map((c) => row[c])),
+        ...(r.truncated ? { aviso: "Hay más de 150 filas: agrega filtros o agrupa." } : {}),
+      });
     },
   });
 
@@ -156,7 +163,28 @@ export async function runAssistant(
       reports.push(`${periodo} · ${canal}`);
       const r = await getReport(periodo, canal);
       // Lo que más sirve para responder; las series largas por hora/día de feria se omiten
-      return JSON.stringify({ ...r, fairHours: undefined, weekdays: undefined });
+      // Solo lo que sirve para responder: sin series por día ni el detalle largo
+      return JSON.stringify({
+        desde: r.from,
+        hasta: r.to,
+        canal: r.channel,
+        actual: r.current,
+        anterior: r.previous,
+        neto: r.net,
+        ticketPromedio: r.avgTicket,
+        ticketPromedioAnterior: r.prevAvgTicket,
+        comprasEquipo: r.staffPurchases,
+        productos: r.products.slice(0, 12),
+        embudo: r.funnel,
+        visitantes: r.visitors,
+        canalesDeLlegada: r.sources,
+        clientes: r.customers,
+        comunas: r.communes.slice(0, 8),
+        entrega: r.delivery,
+        ferias: r.fairs,
+        correosAutomaticos: r.automations,
+        sinCosto: r.missingCost,
+      });
     },
   });
 
@@ -199,7 +227,7 @@ export async function runAssistant(
     cache_control: { type: "ephemeral" },
     tools: [sqlTool, reportTool, taskTool],
     messages,
-    max_iterations: 15,
+    max_iterations: 8,
     stream: true,
   });
 

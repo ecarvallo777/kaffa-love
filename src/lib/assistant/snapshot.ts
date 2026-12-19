@@ -296,9 +296,9 @@ export async function getSnapshot(): Promise<{ db: DatabaseSync; loadedAt: numbe
   return { db, loadedAt: cached.at };
 }
 
-const MAX_ROWS = 300;
+const MAX_ROWS = 150;
 
-/** Ejecuta una consulta SELECT sobre la copia. Devuelve filas (máx. 300) o un error legible. */
+/** Ejecuta una consulta SELECT sobre la copia. Devuelve filas (máx. 150) o un error legible. */
 export async function runQuery(sql: string): Promise<{ rows: Row[]; truncated: boolean } | { error: string }> {
   const q = sql.trim().replace(/;\s*$/, "");
   if (!/^(select|with)\b/i.test(q)) return { error: "Solo se permiten consultas SELECT (o WITH … SELECT)." };
