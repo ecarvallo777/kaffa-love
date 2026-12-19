@@ -8,8 +8,25 @@ import { logEvent } from "@/lib/events";
 import { usageOf } from "@/lib/purchases";
 import { getReport, PERIODS, type PeriodKey } from "@/lib/reports";
 import { addTask, cleanTaskInput, todayChile } from "@/lib/tasks";
-import { isoToChileLocal } from "@/lib/format";
+import { isoToChileLocal, startOfMonthChile } from "@/lib/format";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { runQuery, SCHEMA_DOC } from "@/lib/assistant/snapshot";
+
+/** Tope de gasto mensual en la API (acordado el 19-dic-2026): al llegar, el Asistente se pausa hasta el mes siguiente */
+export const MONTHLY_CAP_USD = 10;
+
+/** Gasto del Asistente en el mes en curso (hora de Chile), según los eventos asistente_pregunta */
+export async function monthSpendUsd() {
+  const { data, error } = await createAdminClient()
+    .from("events")
+    .select("data")
+    .eq("type", "asistente_pregunta")
+    .gte("created_at", startOfMonthChile())
+    .limit(5000);
+  if (error) throw new Error(`No se pudo leer el gasto del Asistente: ${error.message}`);
+  const total = (data ?? []).reduce((s, e) => s + (Number((e.data as { costo_usd?: unknown } | null)?.costo_usd) || 0), 0);
+  return Math.round(total * 100) / 100;
+}
 
 /*
  * Asistente del admin (Admin → Inicio → Asistente). El equipo pregunta en palabras y Claude

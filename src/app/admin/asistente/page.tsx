@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import Link from "next/link";
 import { requireStaff } from "@/lib/auth";
-import { getConversations, type AssistantMessage, type Conversation } from "@/lib/assistant/agent";
+import { getConversations, MONTHLY_CAP_USD, monthSpendUsd, type AssistantMessage, type Conversation } from "@/lib/assistant/agent";
 import { fmtDateTime } from "@/lib/format";
 import { Markdown } from "@/components/markdown";
 import { ActionForm } from "@/components/admin/action-form";
@@ -17,8 +17,9 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   await connection();
   await requireStaff(["admin"], "/admin/asistente");
   const { c } = await searchParams;
-  const all = await getConversations();
+  const [all, spent] = await Promise.all([getConversations(), monthSpendUsd().catch(() => null)]);
   const current = c ? (all.find((x) => x.id === c) ?? null) : null;
+  const capped = spent !== null && spent >= MONTHLY_CAP_USD;
 
   return (
     <>
@@ -26,6 +27,13 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
         title="Asistente"
         description="Pregunta en palabras sobre ventas, productos, clientes, canales, ferias o gastos. Claude consulta los datos de la tienda (solo lectura, sin correos ni teléfonos) y te responde. También puede anotar tareas si se lo pides."
       />
+      {spent !== null && (
+        <p className={`-mt-4 mb-6 text-xs ${capped ? "rounded-xl bg-danger/10 px-3 py-2 text-danger-deep" : "text-ink-mute"}`}>
+          {capped
+            ? `Llegó al tope de US$${MONTHLY_CAP_USD} de este mes (lleva US$${spent.toFixed(2)}). Vuelve a estar disponible el día 1.`
+            : `Gasto de este mes: US$${spent.toFixed(2)} de US$${MONTHLY_CAP_USD}.`}
+        </p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[16rem_1fr] lg:items-start">
         <aside className="order-2 lg:order-1">

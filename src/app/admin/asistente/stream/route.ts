@@ -1,5 +1,5 @@
 import { getStaff } from "@/lib/auth";
-import { askAssistant, type AssistantEvent } from "@/lib/assistant/agent";
+import { askAssistant, MONTHLY_CAP_USD, monthSpendUsd, type AssistantEvent } from "@/lib/assistant/agent";
 import { getSnapshot } from "@/lib/assistant/snapshot";
 
 /*
@@ -29,6 +29,13 @@ export async function GET() {
 export async function POST(request: Request) {
   const staff = await staffOr401();
   if (!staff) return Response.json({ error: "Tu sesión expiró. Vuelve a ingresar." }, { status: 401 });
+  const spent = await monthSpendUsd();
+  if (spent >= MONTHLY_CAP_USD) {
+    return Response.json(
+      { error: `El Asistente llegó al tope de US$${MONTHLY_CAP_USD} de este mes (lleva US$${spent.toFixed(2)}). Vuelve a estar disponible el día 1.` },
+      { status: 429 },
+    );
+  }
 
   const body = (await request.json().catch(() => null)) as { conversationId?: unknown; question?: unknown } | null;
   const question = typeof body?.question === "string" ? body.question.trim() : "";
