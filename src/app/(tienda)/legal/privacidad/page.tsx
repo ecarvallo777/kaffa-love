@@ -38,6 +38,10 @@ export default async function PrivacyPage() {
         </li>
         <li><strong>Cuenta:</strong> si creas una, tu correo y contraseña (guardada cifrada: nadie del equipo puede leerla).</li>
         <li>
+          <strong>Carrito sin terminar:</strong> si escribes tu correo en el pago con la casilla «Quiero recibir novedades» marcada, guardamos tu correo, tu nombre y
+          los productos de tu carrito para recordártelo una vez si no alcanzas a pagar. Si desmarcas la casilla, lo borramos.
+        </li>
+        <li>
           <strong>Navegación:</strong> un identificador al azar de tu navegador y el canal por el que llegaste (por ejemplo, Instagram o Google), para medir de forma
           agregada cómo se usa la tienda. No incluye tu nombre ni tu correo.
         </li>
@@ -91,6 +95,7 @@ export default async function PrivacyPage() {
         <li>El registro de tus compras: 6 años, porque la ley tributaria nos obliga a conservar el respaldo de las ventas. Si pides eliminar tus datos, conservamos los pedidos sin tu nombre ni tus datos de contacto.</li>
         <li>Tu autorización para correos de marketing: hasta que te des de baja.</li>
         <li>Los datos para medir anuncios (dirección IP y navegador al comprar): 30 días.</li>
+        <li>Un carrito sin terminar: hasta 7 días, o hasta que hagas el pedido o te des de baja.</li>
       </ul>
 
       <h2 id="cookies">Cookies y publicidad</h2>

@@ -122,6 +122,8 @@ export const EVENT_LABELS: Record<string, string> = {
   carrito_enviado: "Carrito enviado al cliente para pagar",
   acceso_carrito: "Cliente entró con el enlace de su carrito",
   baja_novedades: "Se dio de baja de novedades",
+  checkout_salida: "Se fue del pago sin pagar",
+  checkout_error: "Error del formulario de pago",
 };
 
 /** Fecha ISO de hace n días */

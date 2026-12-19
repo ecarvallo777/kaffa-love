@@ -194,6 +194,8 @@ export async function runAssistant(
         productos: r.products.slice(0, 12),
         embudo: r.funnel,
         visitantes: r.visitors,
+        salidasDelPago: r.checkoutExits,
+        erroresDelPago: r.checkoutErrors,
         canalesDeLlegada: r.sources,
         clientes: r.customers,
         comunas: r.communes.slice(0, 8),

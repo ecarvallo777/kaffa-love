@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
 import { loadServerCart, saveServerCart } from "@/lib/server-cart";
+import { removeCheckoutDrafts } from "@/lib/checkout-drafts";
 
 /*
  * Derechos de los titulares (Ley 21.719): acceso y portabilidad (exportar) y supresión (eliminar).
@@ -101,6 +102,7 @@ export async function deleteCustomerData(customerId: string, by: string) {
   // Reseñas: llevan su opinión y el nombre que mostró (si la tabla aún no existe, no hay nada que borrar)
   await db.from("product_reviews").delete().eq("customer_id", customerId);
   await saveServerCart(customerId, []).catch(() => {});
+  await removeCheckoutDrafts(customer.email).catch(() => {});
   const { error } = await db
     .from("customers")
     .update({ email: `eliminado-${customerId}@kaffalove.invalid`, name: "Cliente eliminado", phone: null, auth_user_id: null, marketing_consent: false, marketing_consent_at: null })

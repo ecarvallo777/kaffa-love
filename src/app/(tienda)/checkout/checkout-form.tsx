@@ -13,7 +13,7 @@ import type { ShippingRate } from "@/lib/settings";
 import type { CustomerProfile, SavedAddress } from "@/lib/customer-auth";
 import { ProductArt } from "@/components/product-art";
 import { useSyncedCart } from "@/components/use-synced-cart";
-import { placeOrder } from "./actions";
+import { placeOrder, saveCheckoutDraftAction } from "./actions";
 import { currentSource, track } from "@/lib/track";
 import { metaEvent } from "@/lib/meta-events";
 import { freeShippingApplies, parcelItems, parcelSize, rateFor, ratePrice, type CommuneRate, type ShippingBox } from "@/lib/shipping";
@@ -22,6 +22,7 @@ import { readEstimateRegion } from "@/components/shipping-estimate";
 import { christmasCutoff, fmtCutoff } from "@/lib/navidad";
 
 const DRAFT_KEY = "kaffa-checkout-v1";
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Draft = {
   email: string;
@@ -180,6 +181,74 @@ export function CheckoutForm({
   const shipping = draft.delivery === "despacho" ? (ratePriceClp !== null ? (freeShipping ? 0 : ratePriceClp) : null) : 0;
   const total = subtotal + (shipping ?? 0);
 
+  // Hasta dónde llegó (para saber en qué paso se va la gente sin pagar; sin datos personales)
+  const paso =
+    !EMAIL_OK.test(draft.email.trim()) || draft.name.trim().length < 2 || draft.phone.replace(/\D/g, "").length < 8
+      ? "datos"
+      : draft.delivery === "retiro"
+        ? draft.pickupLocationId
+          ? "listo"
+          : "entrega"
+        : !draft.region
+          ? "region"
+          : !draft.commune
+            ? "comuna"
+            : !draft.street.trim() || !draft.number.trim()
+              ? "direccion"
+              : gift && (!giftTo || (giftTo === "destinatario" && (giftRecipient.trim().length < 2 || giftPhone.replace(/\D/g, "").length < 8)))
+                ? "regalo"
+                : "listo";
+  const progress = {
+    paso,
+    entrega: draft.delivery,
+    region: draft.delivery === "despacho" ? draft.region : "",
+    envio: shipping,
+    items: lines.reduce((s, l) => s + l.qty, 0),
+    total,
+  };
+  const progressRef = useRef(progress);
+  const submittedRef = useRef(false);
+  useEffect(() => {
+    progressRef.current = progress;
+  });
+
+  // Se fue (cerró, cambió de pestaña o de app) sin pagar: se anota hasta dónde llegó, sin repetir el mismo paso
+  useEffect(() => {
+    let last = "";
+    const leave = () => {
+      if (document.visibilityState !== "hidden" || submittedRef.current || !progressRef.current.items) return;
+      const p = progressRef.current;
+      const key = `${p.paso}|${p.entrega}|${p.region}|${p.envio}`;
+      if (key === last) return;
+      last = key;
+      track("checkout_salida", { ...p, region: p.region || null });
+    };
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, []);
+
+  // Recordatorio del carrito si se va sin pagar: con su correo y la casilla de novedades marcada
+  // (src/lib/checkout-drafts.ts). Desmarcar la casilla borra lo guardado.
+  const savedDraft = useRef("");
+  const draftEmail = draft.email.trim().toLowerCase();
+  const draftName = draft.name.trim();
+  useEffect(() => {
+    if (isStaff || !lines.length || !EMAIL_OK.test(draftEmail)) return;
+    const payload = {
+      email: draftEmail,
+      name: draftName,
+      marketing,
+      lines: lines.map((l) => ({ productId: l.productId, grind: l.grind, qty: l.qty })),
+    };
+    const key = JSON.stringify(payload);
+    if (key === savedDraft.current || (!marketing && !savedDraft.current)) return;
+    const t = setTimeout(() => {
+      savedDraft.current = key;
+      void saveCheckoutDraftAction(payload).catch(() => {});
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [draftEmail, draftName, marketing, lines, isStaff]);
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors([]);
@@ -214,12 +283,14 @@ export function CheckoutForm({
           : undefined,
       });
       if (res.ok) {
+        submittedRef.current = true;
         setRedirecting(true);
         clearCart();
         window.location.assign(res.redirectTo);
       } else {
         if (res.code === "bienvenida_usada") setWelcome(false);
         setErrors(res.errors);
+        track("checkout_error", { ...progressRef.current, region: progressRef.current.region || null, errores: res.errors.join(" | ") });
         requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
       }
     });
@@ -279,7 +350,8 @@ export function CheckoutForm({
           </div>
           <label className="mt-4 flex items-start gap-3 text-sm text-ink-soft">
             <input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} className="mt-0.5 size-4 accent-accent" />
-            Quiero recibir novedades: nuevos cafés, recetas y promociones. Puedes darte de baja cuando quieras.
+            Quiero recibir novedades: nuevos cafés, recetas y promociones. Si no alcanzas a pagar, te recordamos tu carrito una vez. Puedes darte de baja cuando
+            quieras.
           </label>
         </Step>
 

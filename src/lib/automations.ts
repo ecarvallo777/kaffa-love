@@ -10,10 +10,12 @@ import { grindLabel } from "@/lib/grinds";
 import { unsubscribeUrl } from "@/lib/unsubscribe";
 import { PAID_STATUSES } from "@/lib/admin-data";
 import type { Grind } from "@/lib/catalog-types";
+import { dueCheckoutDrafts, markCheckoutDrafts } from "@/lib/checkout-drafts";
 
 /*
  * Correos automáticos para vender más (docs/VENTAS-Y-AGENTES.md):
- *  - Carrito abandonado: reserva vencida sin pago → "tu café te está esperando".
+ *  - Carrito abandonado: reserva vencida sin pago → "tu café te está esperando". También a quien
+ *    escribió su correo en el pago y se fue sin enviar el formulario (src/lib/checkout-drafts.ts).
  *  - Recompra: N días después de comprar café → "¿se te está acabando?".
  *  - Reseña: una semana después de pagar → "¿cómo estuvo tu café?" (formulario de reseñas de la
  *    tienda, con enlace firmado; al terminar invita a dejarla también en Google).
@@ -101,7 +103,8 @@ const firstName = (c: Pick<Customer, "name">) => c.name?.trim().split(" ")[0] ??
 
 type Coffee = { slug: string; name: string; active: boolean; visible_online: boolean };
 
-export function abandonEmail(c: Pick<Customer, "email" | "name">, items: Item[], orderId: string) {
+/** `ref`: el pedido que venció sin pago, o el carrito guardado en el pago sin llegar a pedido (`kind` = "borrador") */
+export function abandonEmail(c: Pick<Customer, "email" | "name">, items: Item[], ref: string, kind: "pedido" | "borrador" = "pedido") {
   const name = firstName(c);
   return {
     subject: "Tu café te está esperando",
@@ -109,7 +112,7 @@ export function abandonEmail(c: Pick<Customer, "email" | "name">, items: Item[],
       `${name ? `${escapeHtml(name)}, t` : "T"}u café te está esperando`,
       `<p>Dejaste estos productos en tu carrito y no alcanzaste a pagar. Los guardamos para que retomes tu compra con un clic:</p>
 ${itemsTable(items)}
-${button(`${siteUrl()}/carrito/recuperar?pedido=${orderId}&origen=abandono&utm_source=correo`, "Retomar mi compra")}
+${button(`${siteUrl()}/carrito/recuperar?${kind}=${ref}&origen=abandono&utm_source=correo`, "Retomar mi compra")}
 <p style="color:#8b7c70;font-size:13px">Los precios y el stock se confirman al pagar. Si tuviste algún problema con el pago, responde este correo y te ayudamos.</p>
 ${footer(c.email)}`,
     ),
@@ -213,6 +216,57 @@ export async function runAbandonedCartEmails() {
     await logEvent("correo_abandono", "order", o.id, { customer_id: o.customer_id, pedido: o.number });
     sent++;
   }
+  // Carritos con correo que no llegaron a pedido (se fue del pago sin enviar el formulario)
+  if (sent < MAX_PER_RUN) sent += await runDraftAbandonEmails(MAX_PER_RUN - sent);
+  return sent;
+}
+
+async function runDraftAbandonEmails(limit: number) {
+  const drafts = await dueCheckoutDrafts();
+  if (!drafts.length) return 0;
+  const db = createAdminClient();
+  const productIds = [...new Set(drafts.flatMap((d) => d.items.map((i) => i.productId)))];
+  const { data: products } = await db.from("products").select("id, name, price_clp, active, visible_online").in("id", productIds);
+  const byId = new Map((products ?? []).map((p) => [p.id, p]));
+
+  let sent = 0;
+  const done: string[] = [];
+  for (const d of drafts) {
+    if (sent >= limit) break;
+    const { data: customer } = await db.from("customers").select("id, name, marketing_consent").eq("email", d.email).maybeSingle();
+    // Se dio de baja de novedades: no se le escribe (y no se vuelve a revisar)
+    if (customer && !customer.marketing_consent) {
+      done.push(d.id);
+      continue;
+    }
+    if (customer) {
+      // Creó un pedido después (pagado o no: ese pedido tiene su propio recordatorio) o ya se le escribió esta semana
+      const { count } = await db
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("customer_id", customer.id)
+        .gt("created_at", new Date(new Date(d.at).getTime() - 10 * 60_000).toISOString());
+      if ((count ?? 0) > 0 || (await alreadyContacted("correo_abandono", d.id, customer.id, 7))) {
+        done.push(d.id);
+        continue;
+      }
+    }
+    const items: Item[] = d.items.flatMap((i) => {
+      const p = byId.get(i.productId);
+      return p && p.active && p.visible_online ? [{ product_id: p.id, product_name: p.name, quantity: i.qty, unit_price_clp: p.price_clp, grind: i.grind }] : [];
+    });
+    if (!items.length) {
+      done.push(d.id);
+      continue;
+    }
+    const ok = await sendEmail({ to: d.email, ...abandonEmail({ email: d.email, name: d.name || customer?.name || null }, items, d.id, "borrador") });
+    if (!ok) break; // correo no configurado o error: se reintenta en la próxima ejecución
+    done.push(d.id);
+    // Sin el correo en el evento: el borrador se identifica por su id
+    await logEvent("correo_abandono", "borrador", d.id, { customer_id: customer?.id ?? null, origen: "pago_sin_pedido", productos: items.length });
+    sent++;
+  }
+  await markCheckoutDrafts(done);
   return sent;
 }
 

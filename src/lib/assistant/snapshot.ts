@@ -119,7 +119,7 @@ export const TABLES: Table[] = [
   },
   {
     name: "events",
-    doc: "Historial de hechos del negocio (sin datos de contacto). Tipos frecuentes: vista_producto, agrego_carrito, inicio_checkout, pago_iniciado, pedido_creado, pago_confirmado, estado_cambiado, venta_feria, cuenta_creada, pedido_b2b, tarea_*",
+    doc: "Historial de hechos del negocio (sin datos de contacto). Tipos frecuentes: vista_producto, agrego_carrito, inicio_checkout, checkout_salida (se fue del pago sin pagar: $.paso datos/entrega/region/comuna/direccion/regalo/listo, $.entrega, $.region, $.envio mostrado, $.total; desde el 19-12-2026), checkout_error (respuesta del formulario al apretar Pagar: $.errores), pago_iniciado, pedido_creado, pago_confirmado, estado_cambiado, venta_feria, cuenta_creada, pedido_b2b, tarea_*",
     cols: [
       ["type", "TEXT", ""],
       ["entity", "TEXT", "order, product, customer…"],

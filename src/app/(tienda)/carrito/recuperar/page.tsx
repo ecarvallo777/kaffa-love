@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Grind } from "@/lib/catalog-types";
+import { getCheckoutDraft } from "@/lib/checkout-drafts";
 import { RestoreCart } from "./restore-cart";
 
 export const metadata: Metadata = { title: "Recuperar carrito", robots: { index: false } };
@@ -25,6 +26,25 @@ async function Recover({ searchParams }: Pick<PageProps<"/carrito/recuperar">, "
   const sp = await searchParams;
   const orderId = typeof sp.pedido === "string" && /^[0-9a-f-]{36}$/i.test(sp.pedido) ? sp.pedido : null;
   const origen = sp.origen === "recompra" ? "recompra" : "abandono";
+
+  // Carrito guardado en el pago sin llegar a pedido (src/lib/checkout-drafts.ts)
+  if (!orderId && typeof sp.borrador === "string") {
+    const draft = await getCheckoutDraft(sp.borrador);
+    if (!draft) return <RestoreCart items={[]} origen={origen} />;
+    const { data: products } = await createAdminClient()
+      .from("products")
+      .select("id, name, price_clp")
+      .in(
+        "id",
+        draft.items.map((i) => i.productId),
+      );
+    const byId = new Map((products ?? []).map((p) => [p.id as string, p]));
+    const items = draft.items.flatMap((i) => {
+      const p = byId.get(i.productId);
+      return p ? [{ productId: i.productId, name: p.name as string, priceClp: p.price_clp as number, qty: i.qty, grind: i.grind }] : [];
+    });
+    return <RestoreCart items={items} origen={origen} />;
+  }
   if (!orderId) return <RestoreCart items={[]} origen={origen} />;
 
   const { data } = await createAdminClient()

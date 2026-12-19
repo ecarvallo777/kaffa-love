@@ -2,6 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/events";
+import { removeCheckoutDrafts } from "@/lib/checkout-drafts";
 
 export async function unsubscribe(_prev: string | null, form: FormData): Promise<string> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
@@ -12,6 +13,8 @@ export async function unsubscribe(_prev: string | null, form: FormData): Promise
     .eq("email", email)
     .select("id");
   if (data?.[0]) await logEvent("baja_novedades", "customer", data[0].id);
+  // Carrito guardado en el pago (aunque aún no sea cliente): no se le recuerda
+  await removeCheckoutDrafts(email).catch(() => {});
   // Misma respuesta exista o no el correo, para no revelar quién es cliente
   return "ok";
 }

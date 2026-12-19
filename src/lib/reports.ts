@@ -89,6 +89,9 @@ export type Report = {
   funnel: { created: number; wentToPay: number; paid: number; abandoned: number };
   /** Visitantes únicos (anónimos) en cada paso, desde el registro de la tienda */
   visitors: { viewed: number; added: number; checkout: number };
+  /** Quienes se fueron del pago sin pagar: hasta qué paso llegaron (el último de cada visitante) y los errores que vieron */
+  checkoutExits: { paso: string; visitors: number; avgShipping: number | null }[];
+  checkoutErrors: { error: string; times: number }[];
   /** Correos automáticos: enviados, clics en el enlace y compras posteriores (hasta 7 días después) */
   automations: { kind: "abandono" | "recompra"; sent: number; clicks: number; purchases: number; revenue: number }[];
   /** Canal de llegada (QR de feria, Instagram, Google…): visitantes y ventas online pagadas */
@@ -122,6 +125,18 @@ function bucketFor(d: Date, unit: Report["bucketUnit"]): { key: string; label: s
 type EventRow = { type: string; entity_id: string | null; created_at: string; data: Record<string, unknown> | null };
 
 /** Eventos del período por tipo, paginando (pueden ser miles de vistas) */
+/** Pasos del formulario de pago, en orden (los envía checkout-form.tsx en checkout_salida) */
+export const CHECKOUT_STEPS = ["datos", "entrega", "region", "comuna", "direccion", "regalo", "listo"] as const;
+export const CHECKOUT_STEP_LABELS: Record<string, string> = {
+  datos: "En sus datos (correo, nombre o teléfono)",
+  entrega: "Eligiendo dónde retirar",
+  region: "Eligiendo la región",
+  comuna: "Eligiendo la comuna",
+  direccion: "Escribiendo la dirección",
+  regalo: "En los datos del regalo",
+  listo: "Con todo listo, sin apretar Pagar",
+};
+
 async function getEvents(types: string[], fromIso: string, toIso: string) {
   const db = createAdminClient();
   const out: EventRow[] = [];
@@ -155,7 +170,7 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
     db.from("orders").select("id, status").eq("channel", "online").gte("created_at", from.toISOString()).lte("created_at", now.toISOString()),
     db.from("events").select("entity_id").eq("type", "pago_iniciado").gte("created_at", from.toISOString()).lte("created_at", now.toISOString()),
     getEvents(
-      ["vista_producto", "agrego_carrito", "inicio_checkout", "recupero_carrito", "correo_abandono", "correo_recompra"],
+      ["vista_producto", "agrego_carrito", "inicio_checkout", "recupero_carrito", "correo_abandono", "correo_recompra", "checkout_salida", "checkout_error"],
       from.toISOString(),
       now.toISOString(),
     ),
@@ -264,6 +279,23 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
   // Visitantes únicos por paso
   const uniq = (type: string) => new Set(events.filter((e) => e.type === type).map((e) => e.data?.aid)).size;
   const visitors = { viewed: uniq("vista_producto"), added: uniq("agrego_carrito"), checkout: uniq("inicio_checkout") };
+
+  // Salidas del pago: el último paso de cada visitante (los eventos vienen en orden de fecha)
+  const lastExit = new Map<string, { paso: string; envio: number | null }>();
+  for (const e of events) {
+    if (e.type !== "checkout_salida" || !e.data?.aid) continue;
+    lastExit.set(String(e.data.aid), { paso: String(e.data.paso ?? "datos"), envio: typeof e.data.envio === "number" && e.data.entrega === "despacho" ? e.data.envio : null });
+  }
+  const checkoutExits = CHECKOUT_STEPS.map((paso) => {
+    const rows = [...lastExit.values()].filter((x) => x.paso === paso);
+    const ship = rows.map((x) => x.envio).filter((v): v is number => v !== null);
+    return { paso, visitors: rows.length, avgShipping: ship.length ? Math.round(ship.reduce((a, b) => a + b, 0) / ship.length) : null };
+  }).filter((x) => x.visitors > 0);
+  const errorCount = new Map<string, number>();
+  for (const e of events)
+    if (e.type === "checkout_error" && typeof e.data?.errores === "string")
+      for (const m of e.data.errores.split(" | ")) if (m.trim()) errorCount.set(m.trim(), (errorCount.get(m.trim()) ?? 0) + 1);
+  const checkoutErrors = [...errorCount].map(([error, times]) => ({ error, times })).sort((a, b) => b.times - a.times).slice(0, 6);
 
   // Correos automáticos y lo que generaron
   const onlinePaid = all.filter((o) => o.channel === "online" && o.customer_id);
@@ -413,6 +445,8 @@ export async function getReport(period: PeriodKey, channel: Channel): Promise<Re
     grinds: (["grano", "fina", "media", "gruesa"] as Grind[]).map((g) => ({ grind: g, units: grindUnits.get(g) ?? 0 })),
     funnel,
     visitors,
+    checkoutExits,
+    checkoutErrors,
     automations,
     sources,
     customers: { buyers: buyerIds.length, newBuyers, returning: buyerIds.length - newBuyers, repeatRate: buyerIds.length ? repeaters / buyerIds.length : null },

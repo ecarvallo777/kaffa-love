@@ -1,13 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeSource } from "@/lib/source";
+import { REGIONES } from "@/lib/chile";
 
 /**
  * Recibe eventos anónimos del embudo de compra (ver src/lib/track.ts).
  * Solo acepta tipos conocidos y datos acotados; ignora bots y limita la frecuencia.
  */
 
-const TYPES = new Set(["vista_producto", "agrego_carrito", "inicio_checkout", "recupero_carrito"]);
+const TYPES = new Set(["vista_producto", "agrego_carrito", "inicio_checkout", "recupero_carrito", "checkout_salida", "checkout_error"]);
+// Pago: hasta qué paso llegó quien se fue sin pagar (checkout_salida) y qué le respondió el formulario (checkout_error)
+const PASOS = new Set(["datos", "entrega", "region", "comuna", "direccion", "regalo", "listo"]);
 const BOT = /bot|crawl|spider|slurp|headless|preview|lighthouse|facebookexternalhit|whatsapp/i;
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -48,6 +51,15 @@ export async function POST(request: NextRequest) {
   if (typeof d.items === "number" && Number.isInteger(d.items) && d.items >= 0 && d.items < 100) data.items = d.items;
   if (typeof d.total === "number" && Number.isInteger(d.total) && d.total >= 0 && d.total < 10_000_000) data.total = d.total;
   if (typeof d.origen === "string" && /^[a-z_]{1,20}$/.test(d.origen)) data.origen = d.origen;
+  if (typeof d.paso === "string" && PASOS.has(d.paso)) data.paso = d.paso;
+  if (d.entrega === "retiro" || d.entrega === "despacho") data.entrega = d.entrega;
+  if (typeof d.region === "string" && (REGIONES as readonly string[]).includes(d.region)) data.region = d.region;
+  if (typeof d.envio === "number" && Number.isInteger(d.envio) && d.envio >= 0 && d.envio < 1_000_000) data.envio = d.envio;
+  // Mensajes del formulario (los escribe la tienda): sin cifras, por si alguno trajera algo escrito por el cliente
+  if (typeof d.errores === "string") {
+    const errores = d.errores.replace(/\S+@\S+/g, "[correo]").replace(/\d/g, "").slice(0, 300).trim();
+    if (errores) data.errores = errores;
+  }
   const fuente = normalizeSource(d.fuente);
   if (fuente) data.fuente = fuente;
 

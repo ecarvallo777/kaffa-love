@@ -4,7 +4,7 @@ import { clp } from "@/lib/catalog-utils";
 import { fmtDate } from "@/lib/format";
 import { grindLabel } from "@/lib/grinds";
 import { sourceName } from "@/lib/source";
-import { getReport, PERIODS, type Channel, type PeriodKey, type Report } from "@/lib/reports";
+import { CHECKOUT_STEP_LABELS, getReport, PERIODS, type Channel, type PeriodKey, type Report } from "@/lib/reports";
 import { Card, PageHeader } from "@/components/admin/ui";
 import { HBars, Legend, StackedColumns, TableView } from "@/components/admin/charts";
 import { SERIES_COLORS } from "@/lib/chart-colors";
@@ -204,7 +204,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
       {showOnline && (
         <div className="mt-6 grid gap-6 xl:grid-cols-3">
           <Card title="Embudo de la tienda online">
-            <Funnel f={r.funnel} v={r.visitors} />
+            <Funnel f={r.funnel} v={r.visitors} exits={r.checkoutExits} errors={r.checkoutErrors} />
           </Card>
           <Card title="Clientes online">
             <dl className="grid grid-cols-2 gap-3 text-center">
@@ -337,7 +337,7 @@ function Tile({ label, value, now, before, hint }: { label: string; value: strin
   );
 }
 
-function Funnel({ f, v }: { f: Report["funnel"]; v: Report["visitors"] }) {
+function Funnel({ f, v, exits, errors }: { f: Report["funnel"]; v: Report["visitors"]; exits: Report["checkoutExits"]; errors: Report["checkoutErrors"] }) {
   // Visitantes únicos (anónimos) y luego pedidos: el último paso compara con quienes iniciaron el pago
   const steps: [string, number][] = [
     ["Vieron un producto", v.viewed],
@@ -370,7 +370,36 @@ function Funnel({ f, v }: { f: Report["funnel"]; v: Report["visitors"] }) {
       <p className="mt-4 text-sm">
         <b className="tabular-nums">{f.abandoned}</b> <span className="text-ink-soft">de {f.created} pedidos se abandonaron (la reserva venció sin pago).</span>
       </p>
-      <p className="mt-2 text-xs text-ink-mute">Visitantes únicos por navegador, sin datos personales. Medición desde el lanzamiento de esta función.</p>
+      {exits.length > 0 && (
+        <div className="mt-5 border-t border-line pt-4" data-testid="salidas-pago">
+          <p className="text-sm font-medium">Dónde se fueron del pago sin pagar</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {exits.map((x) => (
+              <li key={x.paso} className="flex justify-between gap-3">
+                <span className="text-ink-soft">
+                  {CHECKOUT_STEP_LABELS[x.paso] ?? x.paso}
+                  {x.avgShipping !== null && <span className="text-xs text-ink-mute"> · despacho mostrado {clp(x.avgShipping)} en promedio</span>}
+                </span>
+                <span className="tabular-nums">{x.visitors}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {errors.length > 0 && (
+        <div className="mt-4" data-testid="errores-pago">
+          <p className="text-sm font-medium">Errores que vieron al apretar Pagar</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {errors.map((x) => (
+              <li key={x.error} className="flex justify-between gap-3">
+                <span className="text-ink-soft">{x.error}</span>
+                <span className="tabular-nums">{x.times}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="mt-2 text-xs text-ink-mute">Visitantes únicos por navegador, sin datos personales. Medición desde el lanzamiento de esta función; dónde se fueron del pago, desde el 19-12-2026.</p>
     </div>
   );
 }

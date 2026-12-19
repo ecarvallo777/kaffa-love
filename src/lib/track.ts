@@ -8,7 +8,7 @@
 
 import { normalizeSource, sourceFromReferrer } from "@/lib/source";
 
-export type TrackType = "vista_producto" | "agrego_carrito" | "inicio_checkout" | "recupero_carrito";
+export type TrackType = "vista_producto" | "agrego_carrito" | "inicio_checkout" | "recupero_carrito" | "checkout_salida" | "checkout_error";
 
 const AID_KEY = "kaffa-aid";
 
