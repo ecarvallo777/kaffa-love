@@ -18,14 +18,19 @@ import { runQuery, SCHEMA_DOC } from "@/lib/assistant/snapshot";
  *   - consulta_sql: SQL de solo lectura sobre una copia sin datos de contacto (snapshot.ts)
  *   - reporte: el mismo reporte de Admin → Reportes (utilidad neta con gastos y despacho gratis)
  *   - crear_tarea: anota una tarea en Admin → Tareas, solo si la persona lo pide
- * Las conversaciones se guardan en config/asistente.json para que todo el equipo las vea.
+ * La respuesta se transmite mientras se escribe (eventos de avance y texto) y las conversaciones
+ * se guardan en config/asistente.json para que todo el equipo las vea.
+ * Velocidad: las instrucciones fijas (tablas y reglas) quedan en la caché de Anthropic entre
+ * preguntas y la copia de datos se precarga al abrir la página.
  */
 
-const MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_EFFORT: Effort = "medium";
 const FILE = "asistente.json";
 const KEEP = 60;
 const MAX_TURNS_IN_CONTEXT = 12;
 
+export type Effort = "low" | "medium" | "high";
 export type AssistantQuery = { sql: string; purpose: string; rows?: number; error?: string };
 export type AssistantMessage = {
   role: "user" | "assistant";
@@ -36,23 +41,30 @@ export type AssistantMessage = {
   reports?: string[];
   tasks?: string[];
   costUsd?: number | null;
+  /** Segundos que tardó la respuesta completa */
+  seconds?: number;
   failed?: boolean;
 };
 export type Conversation = { id: string; title: string; createdAt: string; updatedAt: string; by: string; messages: AssistantMessage[] };
+
+/** Lo que se va mostrando mientras responde */
+export type AssistantEvent =
+  | { type: "status"; text: string }
+  | { type: "text"; delta: string }
+  /** Empieza otra vuelta después de usar herramientas: el texto anterior era de paso */
+  | { type: "reset" }
+  | { type: "done"; id: string }
+  | { type: "error"; message: string };
 
 export const getConversations = () => readConfigJson<Conversation[]>(FILE, []);
 
 const PERIOD_KEYS = Object.keys(PERIODS) as [PeriodKey, ...PeriodKey[]];
 
-function systemPrompt() {
-  const weekday = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", weekday: "long" }).format(new Date());
-  const now = `${weekday} ${isoToChileLocal(new Date()).replace("T", " ")}`;
-  return `Eres el asistente de datos de Kaffa Love Roasters 11:11, una tostaduría de café de especialidad de Santiago de Chile que vende en su tienda online (kaffalove.cl), en ferias y a cafeterías (precio neto por kilo). Respondes preguntas del equipo (los dueños) sobre el negocio usando sus datos reales.
-
-Hoy es ${now} (hora de Chile).
+/** Parte fija de las instrucciones (va en la caché): no debe cambiar entre preguntas */
+const STATIC_SYSTEM = `Eres el asistente de datos de Kaffa Love Roasters 11:11, una tostaduría de café de especialidad de Santiago de Chile que vende en su tienda online (kaffalove.cl), en ferias y a cafeterías (precio neto por kilo). Respondes preguntas del equipo (los dueños) sobre el negocio usando sus datos reales.
 
 ## Herramientas
-- consulta_sql: SQL de SQLite sobre una copia de solo lectura de los datos (se renueva cada 2 minutos). Es tu fuente principal.
+- consulta_sql: SQL de SQLite sobre una copia de solo lectura de los datos (se renueva cada 5 minutos). Es tu fuente principal. Si necesitas varias consultas independientes, pídelas juntas en la misma vuelta.
 - reporte: el mismo reporte de Admin → Reportes. Úsalo para utilidad, margen, utilidad neta (descuenta gastos del negocio, publicidad y despacho gratis), embudo y canales, para que tus cifras coincidan con las del admin.
 - crear_tarea: solo cuando la persona pide explícitamente anotar o recordar algo.
 
@@ -75,19 +87,38 @@ ${SCHEMA_DOC}
 - Puedes enlazar al admin: [#00123](/admin/pedidos/<id>), [cliente](/admin/clientes/<id>), [producto](/admin/productos/<id>).
 - Nunca inventes cifras: todo número sale de una consulta o del reporte. Si algo no está en los datos, dilo y sugiere cómo obtenerlo.
 - Si la pregunta es ambigua, elige la interpretación más útil, dila en una línea y responde.
-- Cuando corresponda, termina con una recomendación concreta y breve.`;
+- Cuando corresponda, termina con una recomendación concreta y breve.
+- Antes de usar herramientas no escribas texto de paso ("voy a revisar…"): consulta directo y escribe solo la respuesta final.`;
+
+/** Parte que cambia (fecha y hora): va después de la caché */
+function nowLine() {
+  const weekday = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", weekday: "long" }).format(new Date());
+  return `Hoy es ${weekday} ${isoToChileLocal(new Date()).replace("T", " ")} (hora de Chile).`;
 }
 
-/** Pregunta al Asistente dentro de una conversación (nueva si no hay id) */
-export async function askAssistant(conversationId: string | null, question: string, staff: { email: string; name: string }) {
+export type RunResult = {
+  text: string;
+  queries: AssistantQuery[];
+  reports: string[];
+  tasks: string[];
+  costUsd: number | null;
+  failed: boolean;
+  /** Tiempos en milisegundos: primera letra de la respuesta final y total; vueltas al modelo */
+  timing: { firstTextMs: number | null; totalMs: number; turns: number };
+  cache: { readTokens: number; writeTokens: number; inputTokens: number };
+};
+
+/**
+ * Responde una pregunta (con el historial de la conversación). No guarda nada: lo usa
+ * askAssistant y también la comparación de modelos.
+ */
+export async function runAssistant(
+  history: AssistantMessage[],
+  question: string,
+  opts: { staff: { email: string; name: string }; model?: string; effort?: Effort; onEvent?: (e: AssistantEvent) => void },
+): Promise<RunResult> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("Falta ANTHROPIC_API_KEY.");
-  const q = question.trim().slice(0, 4000);
-  if (!q) throw new Error("Escribe tu pregunta.");
-
-  const list = await getConversations();
-  const prev = conversationId ? list.find((c) => c.id === conversationId) : undefined;
-  const history = (prev?.messages ?? []).filter((m) => !m.failed).slice(-MAX_TURNS_IN_CONTEXT);
-
+  const emit = opts.onEvent ?? (() => {});
   const queries: AssistantQuery[] = [];
   const reports: string[] = [];
   const tasks: string[] = [];
@@ -100,6 +131,7 @@ export async function askAssistant(conversationId: string | null, question: stri
       proposito: z.string().describe("Para qué sirve esta consulta, en pocas palabras y en español"),
     }),
     run: async ({ sql, proposito }) => {
+      emit({ type: "status", text: `Consultando: ${proposito}` });
       const r = await runQuery(sql);
       queries.push({ sql, purpose: proposito, ...("error" in r ? { error: r.error } : { rows: r.rows.length }) });
       if ("error" in r) return `Error de SQL: ${r.error}`;
@@ -112,10 +144,15 @@ export async function askAssistant(conversationId: string | null, question: stri
     description:
       "Reporte de Admin → Reportes para un período: ventas, utilidad y margen (current) con el período anterior (previous), utilidad neta con gastos del negocio y despacho gratis (net), ticket promedio, productos, embudo, canales de llegada, clientes nuevos y recurrentes, comunas y ferias.",
     inputSchema: z.object({
-      periodo: z.enum(PERIOD_KEYS).describe("mes = mes en curso; mes_ant = mes anterior completo; 7d, 30d, 90d, 12m = últimos días"),
+      periodo: z
+        .enum(PERIOD_KEYS)
+        .describe(
+          "mes = mes en curso, y su «previous» son los MISMOS días del mes anterior (no el mes completo: para comparar con el mes anterior completo pide también mes_ant); mes_ant = mes anterior completo; 7d, 30d, 90d, 12m = últimos días",
+        ),
       canal: z.enum(["todos", "online", "feria"]).default("todos"),
     }),
     run: async ({ periodo, canal }) => {
+      emit({ type: "status", text: `Leyendo el reporte del admin (${periodo}, ${canal})` });
       reports.push(`${periodo} · ${canal}`);
       const r = await getReport(periodo, canal);
       // Lo que más sirve para responder; las series largas por hora/día de feria se omiten
@@ -136,7 +173,8 @@ export async function askAssistant(conversationId: string | null, question: stri
       const input = cleanTaskInput({ title: titulo, notes: detalle, due: fecha, priority: prioridad_alta ? "alta" : "normal", assignee: null, link: null });
       if ("error" in input) return `No se pudo crear: ${input.error}`;
       if (input.due && input.due < todayChile()) return "No se pudo crear: la fecha ya pasó.";
-      await addTask(input, staff.email);
+      emit({ type: "status", text: `Anotando la tarea «${input.title}»` });
+      await addTask(input, opts.staff.email);
       tasks.push(input.title);
       return "Tarea creada en Admin → Tareas (sin responsable).";
     },
@@ -144,29 +182,53 @@ export async function askAssistant(conversationId: string | null, question: stri
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     ...history.map((m) => ({ role: m.role, content: m.role === "user" ? `${m.by ? `(${m.by}) ` : ""}${m.text}` : m.text })),
-    { role: "user", content: `(${staff.name}) ${q}` },
+    { role: "user", content: `(${opts.staff.name}) ${question}` },
   ];
 
   const client = new Anthropic();
   const runner = client.beta.messages.toolRunner({
-    model: MODEL,
+    model: opts.model ?? DEFAULT_MODEL,
     max_tokens: 16000,
     thinking: { type: "adaptive" },
-    output_config: { effort: "medium" },
-    system: systemPrompt(),
+    output_config: { effort: opts.effort ?? DEFAULT_EFFORT },
+    // Herramientas e instrucciones fijas quedan en caché; la conversación que crece, con la caché automática
+    system: [
+      { type: "text", text: STATIC_SYSTEM, cache_control: { type: "ephemeral" } },
+      { type: "text", text: nowLine() },
+    ],
+    cache_control: { type: "ephemeral" },
     tools: [sqlTool, reportTool, taskTool],
     messages,
     max_iterations: 15,
+    stream: true,
   });
 
+  const t0 = Date.now();
+  let firstTextMs: number | null = null;
+  let turns = 0;
   let last: Anthropic.Beta.BetaMessage | null = null;
   let cost: number | null = 0;
+  const cache = { readTokens: 0, writeTokens: 0, inputTokens: 0 };
   let broken = false;
   try {
-    for await (const message of runner) {
+    for await (const stream of runner) {
+      turns++;
+      let turnFirst: number | null = null;
+      stream.on("text", (delta) => {
+        turnFirst ??= Date.now() - t0;
+        emit({ type: "text", delta });
+      });
+      const message = await stream.finalMessage();
       last = message;
       const c = usageOf(message).costUsd;
       cost = cost === null || c === null ? null : cost + c;
+      cache.readTokens += message.usage.cache_read_input_tokens ?? 0;
+      cache.writeTokens += message.usage.cache_creation_input_tokens ?? 0;
+      cache.inputTokens += message.usage.input_tokens;
+      if (message.stop_reason === "tool_use") {
+        emit({ type: "reset" });
+        emit({ type: "status", text: "Revisando los datos…" });
+      } else firstTextMs = turnFirst;
     }
   } catch (e) {
     // Si ya anotó una tarea, se guarda la conversación para que al reintentar no se duplique
@@ -184,9 +246,38 @@ export async function askAssistant(conversationId: string | null, question: stri
   if (last?.stop_reason === "tool_use") text ||= "No alcancé a terminar el análisis. Intenta con una pregunta más acotada.";
   if (failed && !text) text = "No pude responder esta pregunta. Intenta formularla de otra manera.";
 
+  return { text, queries, reports, tasks, costUsd, failed, timing: { firstTextMs, totalMs: Date.now() - t0, turns }, cache };
+}
+
+/** Pregunta al Asistente dentro de una conversación (nueva si no hay id); guarda y avisa con «done» */
+export async function askAssistant(
+  conversationId: string | null,
+  question: string,
+  staff: { email: string; name: string },
+  onEvent?: (e: AssistantEvent) => void,
+) {
+  const q = question.trim().slice(0, 4000);
+  if (!q) throw new Error("Escribe tu pregunta.");
+
+  const list = await getConversations();
+  const prev = conversationId ? list.find((c) => c.id === conversationId) : undefined;
+  const history = (prev?.messages ?? []).filter((m) => !m.failed).slice(-MAX_TURNS_IN_CONTEXT);
+
+  const r = await runAssistant(history, q, { staff, onEvent });
+
   const at = new Date().toISOString();
   const userMsg: AssistantMessage = { role: "user", text: q, at, by: staff.name };
-  const answer: AssistantMessage = { role: "assistant", text, at, queries, reports, tasks, costUsd, ...(failed ? { failed: true } : {}) };
+  const answer: AssistantMessage = {
+    role: "assistant",
+    text: r.text,
+    at,
+    queries: r.queries,
+    reports: r.reports,
+    tasks: r.tasks,
+    costUsd: r.costUsd,
+    seconds: Math.round(r.timing.totalMs / 1000),
+    ...(r.failed ? { failed: true } : {}),
+  };
 
   // Se vuelve a leer por si otra persona guardó mientras tanto
   const fresh = await getConversations();
@@ -203,12 +294,16 @@ export async function askAssistant(conversationId: string | null, question: stri
   await logEvent("asistente_pregunta", "assistant", null, {
     conversacion: conv.id,
     pregunta: q.slice(0, 300),
-    consultas: queries.length,
-    reportes: reports.length,
-    tareas: tasks.length,
-    costo_usd: costUsd,
+    consultas: r.queries.length,
+    reportes: r.reports.length,
+    tareas: r.tasks.length,
+    costo_usd: r.costUsd,
+    segundos: answer.seconds,
+    primera_letra_s: r.timing.firstTextMs === null ? null : Math.round(r.timing.firstTextMs / 100) / 10,
+    cache_leida: r.cache.readTokens,
     por: staff.email,
   });
+  onEvent?.({ type: "done", id: conv.id });
   return conv.id;
 }
 

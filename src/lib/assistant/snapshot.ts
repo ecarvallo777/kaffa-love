@@ -11,7 +11,7 @@ import { isoToChileLocal } from "@/lib/format";
  * Copia de solo lectura de los datos de la tienda para el Asistente del admin.
  * Se cargan las tablas permitidas, SIN datos de contacto (ni correos, ni teléfonos, ni calle),
  * en una base SQLite en memoria marcada como solo lectura. Claude consulta esa copia con SQL:
- * aunque una consulta saliera mal, nunca toca la base real. Se renueva cada 2 minutos.
+ * aunque una consulta saliera mal, nunca toca la base real. Se renueva cada 5 minutos y se precarga al abrir la página del Asistente.
  * Cuando el SQL Editor de Supabase vuelva a estar disponible se puede cambiar por la función
  * asistente_consulta (supabase/migrations/20261219000000_asistente_lectura.sql).
  */
@@ -279,9 +279,9 @@ async function build(): Promise<DatabaseSync> {
 
 let cached: { db: DatabaseSync; at: number } | null = null;
 let loading: Promise<DatabaseSync> | null = null;
-const TTL = 2 * 60_000;
+const TTL = 5 * 60_000;
 
-/** Copia vigente (se recarga si tiene más de 2 minutos) */
+/** Copia vigente (se recarga si tiene más de 5 minutos) */
 export async function getSnapshot(): Promise<{ db: DatabaseSync; loadedAt: number }> {
   if (cached && Date.now() - cached.at < TTL) return { db: cached.db, loadedAt: cached.at };
   loading ??= build().finally(() => (loading = null));

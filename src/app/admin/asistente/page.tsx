@@ -110,6 +110,7 @@ function MessageView({ m }: { m: AssistantMessage }) {
         <details className="mt-4 border-t border-line pt-3 text-xs text-ink-mute">
           <summary className="cursor-pointer hover:text-ink">
             Cómo lo calculé{used ? ` · ${used} consulta${used === 1 ? "" : "s"}` : ""}
+            {m.seconds != null ? ` · ${m.seconds} s` : ""}
             {m.costUsd != null ? ` · US$${m.costUsd.toFixed(2)}` : ""}
           </summary>
           <ul className="mt-2 space-y-2">
